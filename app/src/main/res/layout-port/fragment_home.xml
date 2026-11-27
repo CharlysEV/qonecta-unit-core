@@ -138,6 +138,24 @@
                 android:visibility="gone" />
 
             <com.google.android.material.button.MaterialButton
+                android:id="@+id/home_files_button"
+                android:layout_width="46dp"
+                android:layout_height="46dp"
+                android:layout_marginEnd="8dp"
+                android:paddingStart="0dp"
+                android:paddingEnd="0dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:text="📁"
+                android:textSize="17sp"
+                android:contentDescription="@string/qu_files"
+                android:textColor="@color/hql_text"
+                app:backgroundTint="@color/hql_surface_hi"
+                app:strokeColor="@color/hql_outline_strong"
+                app:strokeWidth="1.5dp"
+                app:cornerRadius="14dp" />
+
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/settings_button"
                 android:layout_width="0dp"
                 android:layout_weight="1"

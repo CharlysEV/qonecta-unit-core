@@ -133,9 +133,63 @@ object CarFiles {
         }
     }
 
+    /** Document IDs intentados al abrir la carpeta de actualizaciones del coche. */
+    fun updatesFolderDocumentIds(): List<String> =
+        listOf("primary:Download/QonectaUnit", "primary:Download")
+
     /** El explorador abierto en una raíz. */
     fun browse(rootId: String): Intent = Intent(Intent.ACTION_VIEW)
         .setDataAndType(DocumentsContract.buildRootUri(EXTERNAL_STORAGE, rootId), DocumentsContract.Root.MIME_TYPE_ITEM)
+
+    /** El explorador abierto directamente en una subcarpeta concreta (`primary:Download/QonectaUnit`). */
+    fun browseDirectory(docId: String): Intent = Intent(Intent.ACTION_VIEW)
+        .setDataAndType(DocumentsContract.buildDocumentUri(EXTERNAL_STORAGE, docId), DocumentsContract.Document.MIME_TYPE_DIR)
+
+    /** Comprueba si existe algún APK/archivo guardado en `Download/QonectaUnit`. */
+    private fun hasQonectaUnitFolder(context: Context): Boolean {
+        val legacyDir = runCatching {
+            java.io.File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "QonectaUnit")
+        }.getOrNull()
+        if (legacyDir != null && legacyDir.isDirectory) return true
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val found = runCatching {
+                context.contentResolver.query(
+                    android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                    arrayOf(android.provider.MediaStore.Downloads._ID),
+                    "${android.provider.MediaStore.Downloads.RELATIVE_PATH} LIKE ?",
+                    arrayOf("%QonectaUnit%"),
+                    null,
+                )?.use { it.count > 0 } ?: false
+            }.getOrDefault(false)
+            if (found) return true
+        }
+        return false
+    }
+
+    /**
+     * Abre directamente la carpeta de actualizaciones (`Download/QonectaUnit` o `Download`)
+     * y, si el explorador del coche no soporta abrir subcarpetas por URI, cae a [open].
+     */
+    fun openUpdatesFolder(
+        context: Context,
+        onLaunchPicker: ((Intent) -> Boolean)? = null,
+    ): OpenResult {
+        val needsNewTask = context !is Activity
+        val docIds = if (hasQonectaUnitFolder(context)) {
+            updatesFolderDocumentIds()
+        } else {
+            listOf("primary:Download")
+        }
+        for (docId in docIds) {
+            val intent = browseDirectory(docId).apply {
+                if (needsNewTask) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (runCatching { context.startActivity(intent) }.isSuccess) {
+                return OpenResult.BROWSER
+            }
+        }
+        return open(context, onLaunchPicker)
+    }
 
     /** El selector de archivos de Android (el mismo que abre Vivaldi al subir un archivo). */
     fun picker(): Intent = Intent(Intent.ACTION_OPEN_DOCUMENT)

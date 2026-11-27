@@ -101,6 +101,10 @@ class HomeFragment : Fragment() {
         }
     }
 
+    private val carFilesPickerLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { _ -> }
+
     private val wirelessPermissions = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { _ ->
@@ -208,6 +212,20 @@ class HomeFragment : Fragment() {
                 getString(if (next) R.string.qu_cluster_toast_on else R.string.qu_cluster_toast_off),
                 Toast.LENGTH_SHORT,
             ).show()
+        }
+
+        view.findViewById<View>(R.id.home_files_button)?.setOnClickListener {
+            com.headqlink.unit.files.CarReturnPillOverlay.showIfPermitted(
+                requireContext(),
+                requireActivity()::class.java,
+            )
+            val result = com.headqlink.unit.files.CarFiles.openUpdatesFolder(requireActivity()) { pickerIntent ->
+                runCatching { carFilesPickerLauncher.launch(pickerIntent) }.isSuccess
+            }
+            if (result == com.headqlink.unit.files.CarFiles.OpenResult.UNAVAILABLE) {
+                com.headqlink.unit.files.CarReturnPillOverlay.dismiss()
+                Toast.makeText(requireContext(), getString(R.string.qu_files_none), Toast.LENGTH_LONG).show()
+            }
         }
 
         view.findViewById<View>(R.id.home_coffee_button)?.setOnClickListener {

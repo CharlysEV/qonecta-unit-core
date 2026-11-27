@@ -46,4 +46,12 @@ class CarFilesTest {
         assertEquals("USB 9F42-1B0E / QonectaLogs", CarFiles.friendlyTreeLabel("9F42-1B0E:QonectaLogs"))
         assertEquals("Download", CarFiles.friendlyTreeLabel("primary:Download"))
     }
+
+    @Test
+    fun `updatesFolderDocumentIds prioriza QonectaUnit dentro de Download`() {
+        assertEquals(
+            listOf("primary:Download/QonectaUnit", "primary:Download"),
+            CarFiles.updatesFolderDocumentIds(),
+        )
+    }
 }
