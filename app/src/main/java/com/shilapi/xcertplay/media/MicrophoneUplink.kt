@@ -22,24 +22,29 @@ import java.util.concurrent.atomic.AtomicBoolean
  * The recorder runs only while the matching audio stream is active, so callers start this after
  * the first downlink audio packet and close it on stream teardown.
  */
-internal class MicrophoneUplink(private val config: MicrophoneConfig) : Closeable {
+internal class MicrophoneUplink(
+    private val config: MicrophoneConfig,
+    private val enabled: Boolean = false,
+) : Closeable {
     private val running = AtomicBoolean(false)
     private val firstPacketLogged = AtomicBoolean(false)
     @Volatile private var recorder: AudioRecord? = null
     @Volatile private var socket: DatagramSocket? = null
     @Volatile private var opusEncoder: OpusEncoder? = null
     private var thread: Thread? = null
+    private var framesLogged = 0
 
     fun start(): Boolean {
-        // Qonecta Unit Core safety invariant (Leapmotor C10):
-        // Never open AudioRecord or VOICE_COMMUNICATION from the head unit, which collides with
-        // com.aispeech.lyra.daemon / Audio HAL. Siri & calls use the iPhone's / car BT mic path.
-        Log.i(TAG, "microphone uplink disabled in Qonecta Unit Core (C10 Audio HAL safety)")
-        return false
+        if (!enabled) {
+            // Qonecta Unit safety invariant (Leapmotor C10):
+            // Keep AudioRecord uplink OFF unless explicitly opted in via lab setting + permission.
+            Log.i(TAG, "microphone uplink disabled (using phone/BT mic)")
+            return false
+        }
+        return startWithVoiceCommunication()
     }
 
-    @Suppress("unused")
-    private fun startLegacyDisabled(): Boolean {
+    private fun startWithVoiceCommunication(): Boolean {
         if (!running.compareAndSet(false, true)) return true
 
         val channelMask = if (config.channels >= 2) {
@@ -58,11 +63,9 @@ internal class MicrophoneUplink(private val config: MicrophoneConfig) : Closeabl
             return false
         }
 
-        val source = when (config.audioType) {
-            "telephony" -> MediaRecorder.AudioSource.VOICE_COMMUNICATION
-            "speechrecognition" -> MediaRecorder.AudioSource.VOICE_RECOGNITION
-            else -> MediaRecorder.AudioSource.MIC
-        }
+        // Qualcomm msmnile / Leapmotor C10 override (CPC200-CCPA): use VOICE_COMMUNICATION (7)
+        // for CarPlay mic capture so Qualcomm HAL routes the cabin mic cleanly.
+        val source = MediaRecorder.AudioSource.VOICE_COMMUNICATION
         val nextEncoder = if (config.codec == AudioCodecKind.OPUS) {
             OpusEncoder(config.bitrate ?: 48_000).takeIf { it.available }
         } else {
@@ -158,6 +161,11 @@ internal class MicrophoneUplink(private val config: MicrophoneConfig) : Closeabl
                     filled += copied
                     offset += copied
                     if (filled == frame.size) {
+                        if (framesLogged < 3) {
+                            framesLogged++
+                            val (peak, rms) = com.andrerinas.openheadunit.decoder.MicRecorder.measurePcm16(frame, frame.size)
+                            Log.i(TAG, "microphone frame#$framesLogged bytes=${frame.size} peak=$peak rms=$rms")
+                        }
                         sendFrame(socket, counters, frame)
                         filled = 0
                     }

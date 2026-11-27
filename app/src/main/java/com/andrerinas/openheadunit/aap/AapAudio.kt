@@ -20,7 +20,8 @@ internal class AapAudio(
     private val audioDecoder: AudioDecoder,
     private val audioManager: AudioManager,
     private val settings: Settings,
-    private val context: Context
+    private val context: Context,
+    private val isWirelessProvider: () -> Boolean = { false }
 ) {
 
     private val staticAudioFocus = settings.staticAudioFocus
@@ -325,9 +326,26 @@ internal class AapAudio(
         } else {
             audioLatencyMultiplier.coerceAtMost(4)
         }
+        val isWireless = isWirelessProvider()
+        val coexActive = AapService.wifiCoexistenceWarning.value != null
+        val minBufferMs = mediaMinBufferDurationMs(
+            channel = channel,
+            isWireless = isWireless,
+            coexistenceWarningActive = coexActive,
+        )
+        val preRollMs = mediaPreRollDurationMs(
+            channel = channel,
+            isWireless = isWireless,
+            coexistenceWarningActive = coexActive,
+        )
+        val effectiveQueueCapacity = if (channel == Channel.ID_AUD && isWireless && audioQueueCapacity > 0) {
+            maxOf(audioQueueCapacity, WIRELESS_MEDIA_MIN_QUEUE_CAPACITY)
+        } else {
+            audioQueueCapacity
+        }
 
-        AppLog.i("AudioDecoder.start: channel=$channel, stream=$stream, gain=$gain, sampleRate=${config.sampleRate}, numberOfBits=${config.numberOfBits}, numberOfChannels=${config.numberOfChannels}, isAac=$useAacAudio, latencyMultiplier=$effectiveMultiplier, queueCapacity=$audioQueueCapacity, attachHwDspEqualizer=$attachHwDspEqualizer")
-        audioDecoder.start(channel, stream, config.sampleRate, config.numberOfBits, config.numberOfChannels, useAacAudio, gain, effectiveMultiplier, audioQueueCapacity, staticAudioFocus, attachHwDspEqualizer)
+        AppLog.i("AudioDecoder.start: channel=$channel, stream=$stream, gain=$gain, sampleRate=${config.sampleRate}, numberOfBits=${config.numberOfBits}, numberOfChannels=${config.numberOfChannels}, isAac=$useAacAudio, latencyMultiplier=$effectiveMultiplier, minBufferMs=$minBufferMs, preRollMs=$preRollMs, queueCapacity=$effectiveQueueCapacity, attachHwDspEqualizer=$attachHwDspEqualizer")
+        audioDecoder.start(channel, stream, config.sampleRate, config.numberOfBits, config.numberOfChannels, useAacAudio, gain, effectiveMultiplier, effectiveQueueCapacity, staticAudioFocus, attachHwDspEqualizer, minBufferMs, preRollMs)
         onAudioPlaybackStarted(channel)
     }
 
@@ -478,5 +496,28 @@ internal class AapAudio(
         private const val AUDIO_BUFS_SIZE = 65536 * 4  // Up to 256 Kbytes
         private const val DUCK_VOLUME_FACTOR = 0.4f
         private const val UNDUCK_DELAY_MS = 1500L
+        internal const val WIRELESS_MEDIA_MIN_BUFFER_MS = 1200
+        internal const val WIRELESS_COEX_MEDIA_MIN_BUFFER_MS = 1800
+        internal const val WIRELESS_MEDIA_PREROLL_MS = 240
+        internal const val WIRELESS_COEX_MEDIA_PREROLL_MS = 360
+        internal const val WIRELESS_MEDIA_MIN_QUEUE_CAPACITY = 120
+
+        internal fun mediaMinBufferDurationMs(
+            channel: Int,
+            isWireless: Boolean,
+            coexistenceWarningActive: Boolean,
+        ): Int {
+            if (channel != Channel.ID_AUD || !isWireless) return 0
+            return if (coexistenceWarningActive) WIRELESS_COEX_MEDIA_MIN_BUFFER_MS else WIRELESS_MEDIA_MIN_BUFFER_MS
+        }
+
+        internal fun mediaPreRollDurationMs(
+            channel: Int,
+            isWireless: Boolean,
+            coexistenceWarningActive: Boolean,
+        ): Int {
+            if (channel != Channel.ID_AUD || !isWireless) return 0
+            return if (coexistenceWarningActive) WIRELESS_COEX_MEDIA_PREROLL_MS else WIRELESS_MEDIA_PREROLL_MS
+        }
     }
 }

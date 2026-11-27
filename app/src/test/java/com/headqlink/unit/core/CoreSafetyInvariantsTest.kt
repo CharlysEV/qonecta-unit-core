@@ -91,10 +91,16 @@ class CoreSafetyInvariantsTest {
     @Test
     fun headUnitMicProbeIsAlwaysDisabledInCoreMode() {
         val ctx = fakeContext()
+        val settings = Settings(ctx)
+        assertFalse("Head-unit car mic must default to OFF", settings.experimentalCarMicEnabled)
         assertFalse(
-            "Head-unit MicRecorder must never probe AudioRecord in Core mode",
+            "Head-unit MicRecorder must never probe AudioRecord when disabled",
             MicRecorder.canHeadUnitCaptureAudio(ctx)
         )
+        settings.experimentalCarMicEnabled = true
+        assertTrue("Head-unit car mic toggle must persist when opted in", settings.experimentalCarMicEnabled)
+        settings.experimentalCarMicEnabled = false
+        assertFalse("Head-unit car mic toggle must persist when disabled", settings.experimentalCarMicEnabled)
     }
 
     @Test
@@ -124,7 +130,6 @@ class CoreSafetyInvariantsTest {
         val xml = locateAppFile("src/main/AndroidManifest.xml").readText()
         val forbidden = listOf(
             "FOREGROUND_SERVICE_MICROPHONE",
-            "RECORD_AUDIO",
             "RECEIVE_BOOT_COMPLETED",
             "directBootAware",
             "BootCompleteReceiver",

@@ -142,6 +142,23 @@ class QonectaSettingsFragment : Fragment() {
         }
     }
 
+    private val experimentalMicPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            settings.experimentalCarMicEnabled = true
+            flashSaved(reconnectNeeded = true)
+        } else {
+            settings.experimentalCarMicEnabled = false
+            Toast.makeText(
+                requireContext(),
+                "Permiso de micrófono denegado: usando el micrófono del móvil",
+                Toast.LENGTH_LONG,
+            ).show()
+        }
+        renderActiveTab(preserveScroll = true)
+    }
+
     private val overlayPermLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) {
@@ -1242,6 +1259,73 @@ class QonectaSettingsFragment : Fragment() {
         }
 
         addCard(root, getString(R.string.microphone_settings)) { card ->
+            val recordPermGranted = ContextCompat.checkSelfPermission(
+                requireContext(),
+                Manifest.permission.RECORD_AUDIO,
+            ) == PackageManager.PERMISSION_GRANTED
+            addSwitchRow(
+                card,
+                title = "Micrófono del coche (VOICE_COMMUNICATION)",
+                subtitle = "Validado en Leapmotor C10 (16 kHz mono, compatible con «Hey Leapmotor» y manos libres BT). Desactivado por defecto; requiere reconectar AA/CarPlay.",
+                checked = settings.experimentalCarMicEnabled && recordPermGranted,
+            ) { checked ->
+                if (checked) {
+                    if (recordPermGranted) {
+                        settings.experimentalCarMicEnabled = true
+                        flashSaved(reconnectNeeded = true)
+                        renderActiveTab(preserveScroll = true)
+                    } else {
+                        experimentalMicPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    }
+                } else {
+                    settings.experimentalCarMicEnabled = false
+                    flashSaved(reconnectNeeded = true)
+                    renderActiveTab(preserveScroll = true)
+                }
+            }
+            addDivider(card)
+            addActionRow(
+                card,
+                title = "Probar micro del coche (2 s · VOICE_COMMUNICATION)",
+                subtitle = "Graba 2 s en local y mide pico/RMS sin iniciar AA ni CarPlay",
+                valueText = "Probar",
+            ) {
+                val hasPerm = ContextCompat.checkSelfPermission(
+                    requireContext(),
+                    Manifest.permission.RECORD_AUDIO,
+                ) == PackageManager.PERMISSION_GRANTED
+                if (!hasPerm) {
+                    Toast.makeText(
+                        requireContext(),
+                        "Concede el permiso de micrófono y pulsa Probar de nuevo",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                    experimentalMicPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                } else {
+                    Toast.makeText(requireContext(), "Habla ahora (2 s)…", Toast.LENGTH_SHORT).show()
+                    viewLifecycleOwner.lifecycleScope.launch {
+                        val res = withContext(Dispatchers.IO) {
+                            com.andrerinas.openheadunit.decoder.MicRecorder.runSelfTest(requireContext(), 2000L)
+                        }
+                        if (!isAdded) return@launch
+                        val msg = if (res.ok) {
+                            "Captura OK (VOICE_COMMUNICATION · 16 kHz mono)\n\n" +
+                                "• Pico: ${res.peak} / 32767\n" +
+                                "• RMS: ${res.rms}\n" +
+                                "• Datos: ${res.totalBytes} bytes (${res.chunks} bloques)"
+                        } else {
+                            "Fallo de captura: ${res.error ?: "error desconocido"}\n" +
+                                "• Bytes: ${res.totalBytes} (${res.chunks} bloques)"
+                        }
+                        MaterialAlertDialogBuilder(requireContext(), R.style.DarkAlertDialog)
+                            .setTitle("Prueba de micro del coche")
+                            .setMessage(msg)
+                            .setPositiveButton(android.R.string.ok, null)
+                            .show()
+                    }
+                }
+            }
+            addDivider(card)
             val rates = Settings.MicSampleRates
             addActionRow(
                 card,

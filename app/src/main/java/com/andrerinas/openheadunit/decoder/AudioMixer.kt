@@ -65,6 +65,9 @@ class AudioMixer(
     // Per-channel pre-rolling state
     private val channelPreRolling = ConcurrentHashMap<Int, Boolean>()
 
+    // Per-channel pre-roll target in shorts
+    private val channelPreRollShorts = ConcurrentHashMap<Int, Int>()
+
     // Per-channel gain (0.0 to 1.0+)
     private val channelGains = ConcurrentHashMap<Int, Float>()
 
@@ -204,6 +207,7 @@ class AudioMixer(
 
         channelBuffers.clear()
         channelPreRolling.clear()
+        channelPreRollShorts.clear()
         channelConfigs.clear()
         channelGains.clear()
 
@@ -213,13 +217,19 @@ class AudioMixer(
     /**
      * Register a channel with its audio parameters.
      */
-    fun registerChannel(channel: Int, sampleRate: Int, channelCount: Int) {
+    fun registerChannel(channel: Int, sampleRate: Int, channelCount: Int, preRollDurationMs: Int = 0) {
         channelConfigs[channel] = ChannelConfig(sampleRate, channelCount)
-        channelBuffers.putIfAbsent(channel, ShortCircularBuffer(96000)) // fits ~1s at 48kHz stereo
+        channelBuffers.putIfAbsent(channel, ShortCircularBuffer(192000)) // fits ~2s at 48kHz stereo
         channelPreRolling[channel] = true
+        val preRollCycles = if (preRollDurationMs > 0) {
+            (preRollDurationMs / MIX_INTERVAL_MS.toInt()).coerceIn(3, 40)
+        } else {
+            3
+        }
+        channelPreRollShorts[channel] = FRAMES_PER_CYCLE * preRollCycles
         channelGains.putIfAbsent(channel, 1.0f)
 
-        AppLog.i("$TAG: Registered channel $channel (sampleRate=$sampleRate, channels=$channelCount)")
+        AppLog.i("$TAG: Registered channel $channel (sampleRate=$sampleRate, channels=$channelCount, preRollMs=$preRollDurationMs)")
     }
 
     /**
@@ -229,6 +239,7 @@ class AudioMixer(
         channelConfigs.remove(channel)
         channelBuffers.remove(channel)
         channelPreRolling.remove(channel)
+        channelPreRollShorts.remove(channel)
         channelGains.remove(channel)
         AppLog.i("$TAG: Unregistered channel $channel")
     }
@@ -370,8 +381,9 @@ class AudioMixer(
                 var isPreRolling = channelPreRolling[channel] ?: true
 
                 if (isPreRolling) {
-                    // Check if buffer has accumulated enough samples (e.g., 3 frames = 60ms) to start playing
-                    if (buffer.size() >= FRAMES_PER_CYCLE * 3) {
+                    val targetShorts = channelPreRollShorts[channel] ?: (FRAMES_PER_CYCLE * 3)
+                    // Wait until circular buffer has accumulated the configured pre-roll window before playing
+                    if (buffer.size() >= targetShorts) {
                         channelPreRolling[channel] = false
                         isPreRolling = false
                     } else {

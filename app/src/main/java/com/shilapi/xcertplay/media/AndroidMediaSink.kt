@@ -45,6 +45,7 @@ class AndroidMediaSink(
     private val onAudioDiagnostic: (String) -> Unit = {},
     audioManager: AudioManager? = null,
     onExternalAudioFocusLost: () -> Unit = {},
+    private val experimentalCarMicEnabled: Boolean = false,
 ) : MediaSink {
     private val screenStateLock = Any()
     private val activeScreenTypes = mutableSetOf<Int>()
@@ -155,7 +156,14 @@ class AndroidMediaSink(
     }
 
     override fun onMicrophoneStarted(type: Int, config: MicrophoneConfig) {
-        // Core C10 safety invariant: never open head-unit AudioRecord / VOICE_COMMUNICATION.
+        if (!experimentalCarMicEnabled) return
+        microphoneUplinks.remove(type)?.close()
+        val uplink = MicrophoneUplink(config, enabled = true)
+        if (uplink.start()) {
+            microphoneUplinks[type] = uplink
+        } else {
+            uplink.close()
+        }
     }
 
     override fun onMicrophoneStopped(type: Int) {

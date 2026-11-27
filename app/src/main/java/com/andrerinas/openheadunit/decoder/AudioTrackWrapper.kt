@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Process
+import android.os.SystemClock
 import com.andrerinas.openheadunit.aap.protocol.Channel
 import com.andrerinas.openheadunit.utils.AppLog
 import java.util.concurrent.Executors
@@ -29,7 +30,9 @@ class AudioTrackWrapper(
     private val audioQueueCapacity: Int = 0,
     private val mixer: AudioMixer? = null,
     private val channelId: Int = -1,
-    private val attachHwDspEqualizer: Boolean = false
+    private val attachHwDspEqualizer: Boolean = false,
+    private val minBufferDurationMs: Int = 0,
+    private val preRollDurationMs: Int = 0
 ) : Thread() {
 
     private data class AudioChunk(
@@ -40,6 +43,46 @@ class AudioTrackWrapper(
     companion object {
         private const val AUDIO_BUFFER_POOL_LIMIT = 16
         private const val MIN_POOLED_AUDIO_BUFFER_SIZE = 4096
+        internal const val MAX_AUDIO_TRACK_BUFFER_BYTES = 512 * 1024
+
+        internal fun computeBufferSizeBytes(
+            safeMin: Int,
+            multiplier: Int,
+            sampleRateInHz: Int,
+            bytesPerFrame: Int,
+            minBufferDurationMs: Int,
+        ): Int {
+            val frameSize = bytesPerFrame.coerceAtLeast(1)
+            val baseSize = safeMin * multiplier.coerceAtLeast(1)
+            val durationBytes = if (minBufferDurationMs > 0 && sampleRateInHz > 0) {
+                ((sampleRateInHz.toLong() * frameSize * minBufferDurationMs) / 1000L).toInt()
+            } else {
+                0
+            }
+            val alignedDuration = if (durationBytes > 0) {
+                ((durationBytes + frameSize - 1) / frameSize) * frameSize
+            } else {
+                0
+            }
+            val maxAligned = (MAX_AUDIO_TRACK_BUFFER_BYTES / frameSize) * frameSize
+            return maxOf(baseSize, alignedDuration)
+                .coerceAtMost(maxAligned)
+                .coerceAtLeast(frameSize)
+        }
+
+        internal fun computePreRollBytes(
+            bufferSizeBytes: Int,
+            sampleRateInHz: Int,
+            bytesPerFrame: Int,
+            preRollDurationMs: Int,
+        ): Int {
+            if (preRollDurationMs <= 0 || sampleRateInHz <= 0 || bufferSizeBytes <= 0) return 0
+            val frameSize = bytesPerFrame.coerceAtLeast(1)
+            val raw = ((sampleRateInHz.toLong() * frameSize * preRollDurationMs) / 1000L).toInt()
+            val aligned = ((raw + frameSize - 1) / frameSize) * frameSize
+            val maxSafe = ((bufferSizeBytes / 2) / frameSize) * frameSize
+            return aligned.coerceAtMost(maxSafe).coerceAtLeast(0)
+        }
     }
 
     private val audioTrack: AudioTrack?
@@ -98,7 +141,16 @@ class AudioTrackWrapper(
 
     // Track frames written for better draining
     private var framesWritten: Long = 0
+    private var lastUnderrunCount: Int = 0
+    private var lastUnderrunLogMs: Long = 0L
     private val bytesPerFrame: Int = channelCount * (if (bitDepth == 16) 2 else 1)
+    private var audioTrackBufferSizeBytes: Int = 0
+    private var preRollTargetBytes: Int = 0
+    private val preRollLock = Any()
+    @Volatile
+    private var trackStarted: Boolean = false
+    private var preRolledBytes: Int = 0
+    private var preRollStartMs: Long = 0L
 
     init {
         this.name = "AudioPlaybackThread"
@@ -109,13 +161,23 @@ class AudioTrackWrapper(
         }
 
         if (mixer != null) {
-            mixer.registerChannel(channelId, sampleRateInHz, channelCount)
+            mixer.registerChannel(channelId, sampleRateInHz, channelCount, preRollDurationMs)
             mixer.setChannelGain(channelId, gain)
+            trackStarted = true
         } else {
+            preRollTargetBytes = computePreRollBytes(
+                bufferSizeBytes = audioTrackBufferSizeBytes,
+                sampleRateInHz = sampleRateInHz,
+                bytesPerFrame = bytesPerFrame,
+                preRollDurationMs = preRollDurationMs,
+            )
             setVolume(gain)
             audioTrack?.let { track ->
                 attachHwDspEqualizerQuietly(track.audioSessionId)
-                track.play()
+                if (preRollTargetBytes <= 0) {
+                    track.play()
+                    trackStarted = true
+                }
             }
         }
 
@@ -236,9 +298,37 @@ class AudioTrackWrapper(
             framesWritten += size / bytesPerFrame
         } else {
             applyGain(buffer, size)
-            val result = audioTrack?.write(buffer, 0, size) ?: 0
+            val track = audioTrack
+            val result = track?.write(buffer, 0, size) ?: 0
             if (result > 0) {
                 framesWritten += result / bytesPerFrame
+                if (!trackStarted && track != null) {
+                    synchronized(preRollLock) {
+                        if (!trackStarted) {
+                            val now = SystemClock.elapsedRealtime()
+                            if (preRollStartMs == 0L) preRollStartMs = now
+                            preRolledBytes += result
+                            val elapsed = now - preRollStartMs
+                            if (preRolledBytes >= preRollTargetBytes || elapsed >= (preRollDurationMs + 150L)) {
+                                track.play()
+                                trackStarted = true
+                                AppLog.i("AudioTrackWrapper[ch=$channelId]: pre-roll complete (${preRolledBytes}B / ${preRollTargetBytes}B in ${elapsed}ms) -> play()")
+                            }
+                        }
+                    }
+                }
+            }
+            if (track != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                val underruns = runCatching { track.underrunCount }.getOrDefault(lastUnderrunCount)
+                if (underruns > lastUnderrunCount) {
+                    val now = SystemClock.elapsedRealtime()
+                    if (now - lastUnderrunLogMs >= 10_000L) {
+                        val delta = underruns - lastUnderrunCount
+                        lastUnderrunCount = underruns
+                        lastUnderrunLogMs = now
+                        AppLog.w("AudioTrackWrapper[ch=$channelId]: audio underruns increased to $underruns (+$delta)")
+                    }
+                }
             }
         }
     }
@@ -265,6 +355,14 @@ class AudioTrackWrapper(
                         }
                     } finally {
                         recycleAudioBuffer(chunk.data)
+                    }
+                } else if (!trackStarted) {
+                    synchronized(preRollLock) {
+                        if (!trackStarted && preRolledBytes > 0) {
+                            audioTrack?.play()
+                            trackStarted = true
+                            AppLog.i("AudioTrackWrapper[ch=$channelId]: short-clip pre-roll timeout flush (${preRolledBytes}B) -> play()")
+                        }
                     }
                 }
             } catch (e: InterruptedException) {
@@ -387,9 +485,21 @@ class AudioTrackWrapper(
         } else {
             ((sampleRateInHz * bytesPerFrame) / 25).coerceAtLeast(4096)
         }
-        val bufferSize = safeMin * multiplier.coerceAtLeast(1)
+        val bufferSize = computeBufferSizeBytes(
+            safeMin = safeMin,
+            multiplier = multiplier,
+            sampleRateInHz = sampleRateInHz,
+            bytesPerFrame = bytesPerFrame,
+            minBufferDurationMs = minBufferDurationMs,
+        )
+        audioTrackBufferSizeBytes = bufferSize
+        val bufferMs = if (sampleRateInHz > 0 && bytesPerFrame > 0) {
+            (bufferSize * 1000L) / (sampleRateInHz.toLong() * bytesPerFrame)
+        } else {
+            0L
+        }
 
-        AppLog.i("Audio stream: $stream channel: $channelId buffer size: $bufferSize (min: $minBufferSize) sampleRateInHz: $sampleRateInHz channelCount: $channelCount")
+        AppLog.i("Audio stream: $stream channel: $channelId buffer size: $bufferSize (~${bufferMs}ms, min: $minBufferSize, floorMs: $minBufferDurationMs) sampleRateInHz: $sampleRateInHz channelCount: $channelCount")
 
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             // Never use USAGE_VOICE_COMMUNICATION on AAOS/LeapOS: it hijacks the car's

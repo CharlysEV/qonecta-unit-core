@@ -392,6 +392,11 @@ class Settings(private val context: Context) {
         get() = false
         set(_) { prefs.edit().putBoolean(KEY_EXTENDED_MODE, false).apply() }
 
+    /** Opt-in car microphone capture (AudioSource.VOICE_COMMUNICATION = 7). OFF by default. */
+    var experimentalCarMicEnabled: Boolean
+        get() = prefs.getBoolean(KEY_EXPERIMENTAL_CAR_MIC, false)
+        set(value) { prefs.edit().putBoolean(KEY_EXPERIMENTAL_CAR_MIC, value).apply() }
+
     // Ancho del panel en % de la pantalla: 30, acotado entre 20 y 40 (ExtendedLayout). Sin interfaz en la v1.
     var extendedPanelPercent: Int
         get() = prefs.getInt(KEY_EXTENDED_PANEL_PERCENT, 30).coerceIn(20, 40)
@@ -1359,6 +1364,7 @@ class Settings(private val context: Context) {
 
         private const val KEY_AUTO_START_ON_USB = "auto-start-on-usb"
         const val KEY_SCREEN_ORIENTATION = "screen-orientation"
+        const val KEY_EXPERIMENTAL_CAR_MIC = "qu-experimental-car-mic"
         private const val KEY_LISTEN_FOR_USB_DEVICES = "listen-for-usb-devices"
         private const val KEY_AUTO_START_BT_MAC = "auto-start-bt-mac"
         private const val KEY_AUTO_START_BT_MACS = "auto-start-bt-macs"

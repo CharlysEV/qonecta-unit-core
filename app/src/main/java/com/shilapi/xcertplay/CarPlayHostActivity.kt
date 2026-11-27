@@ -441,8 +441,8 @@ class CarPlayHostActivity : ComponentActivity() {
                 "transport=${if (wirelessEnabled) "wireless" else "wired"}",
         )
         val reusedBackgroundSession = if (simulateIphone) false else adoptBackgroundSession()
-        // Core Phase 0: disable head-unit AudioRecord uplink so CarPlay never collides with C10's voice daemon/Audio HAL.
-        microphoneAvailable = false
+        // Experimental lab mic: only active if user toggled it ON in Audio settings AND granted RECORD_AUDIO.
+        microphoneAvailable = isExperimentalCarMicActive()
         microphonePermissionResolved = true
         if (simulateIphone) {
             vpnReady = true
@@ -2764,7 +2764,7 @@ class CarPlayHostActivity : ComponentActivity() {
             cluster = cluster,
             rightHandDrive = rightHandDrive,
             hevc = hevcEnabled,
-            microphone = false,
+            microphone = microphoneAvailable,
             manufacturer = normalizedManufacturer(),
             model = normalizedModel(),
             oemLabel = oemLabel,
@@ -2956,8 +2956,18 @@ class CarPlayHostActivity : ComponentActivity() {
                     }
                 }
             },
+            experimentalCarMicEnabled = microphoneAvailable,
         )
     }
+
+    private fun isExperimentalCarMicActive(): Boolean =
+        runCatching {
+            com.andrerinas.openheadunit.utils.Settings(this).experimentalCarMicEnabled &&
+                androidx.core.content.ContextCompat.checkSelfPermission(
+                    this,
+                    Manifest.permission.RECORD_AUDIO,
+                ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        }.getOrDefault(false)
 
     private fun createMediaEngine(sink: AndroidMediaSink): CarPlayMediaEngine =
         CarPlayMediaEngine(
