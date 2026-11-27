@@ -118,6 +118,16 @@ object BluetoothWakePolicy {
         else -> ConnectedWakeAction.CYCLE_HEADSET_CLIENT_ONLY
     }
 
+    /**
+     * Puro: mientras nuestra propia rotación limpia de `HEADSET_CLIENT` (disconnect → delay → connect)
+     * está en curso, ignoramos el broadcast `STATE_DISCONNECTED` que nosotros mismos provocamos para
+     * no lanzar un poke RFCOMM crudo que secuestre la ranura HFP del coche.
+     */
+    fun shouldIgnoreHandsFreeDrop(
+        nowElapsedMs: Long,
+        cycleGraceUntilElapsedMs: Long,
+    ): Boolean = nowElapsedMs < cycleGraceUntilElapsedMs
+
     /** What a stored Auto Start MAC's pairing state read as, when the poke went looking for it. */
     enum class BondReading {
         /** Paired. Safe to poke. */

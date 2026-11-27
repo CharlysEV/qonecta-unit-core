@@ -182,4 +182,11 @@ class BluetoothWakePolicyTest {
             ),
         )
     }
+
+    @Test
+    fun `hands-free drop during OEM cycle grace window is ignored`() {
+        assertTrue(BluetoothWakePolicy.shouldIgnoreHandsFreeDrop(nowElapsedMs = 10_000L, cycleGraceUntilElapsedMs = 16_000L))
+        assertFalse(BluetoothWakePolicy.shouldIgnoreHandsFreeDrop(nowElapsedMs = 16_000L, cycleGraceUntilElapsedMs = 16_000L))
+        assertFalse(BluetoothWakePolicy.shouldIgnoreHandsFreeDrop(nowElapsedMs = 16_500L, cycleGraceUntilElapsedMs = 16_000L))
+    }
 }

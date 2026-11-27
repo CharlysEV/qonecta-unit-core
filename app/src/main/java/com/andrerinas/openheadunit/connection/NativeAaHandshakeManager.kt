@@ -160,6 +160,10 @@ class NativeAaHandshakeManager(
     @Volatile private var handsFreeSkipLogged = false
     @Volatile private var autoHeadsetClientCycleAttempted = false
     @Volatile private var hfpDropReceiverRegistered = false
+    @Volatile private var headsetClientCycleGraceUntilElapsedMs = 0L
+
+    internal fun isWithinHeadsetClientCycleGrace(nowElapsedMs: Long): Boolean =
+        BluetoothWakePolicy.shouldIgnoreHandsFreeDrop(nowElapsedMs, headsetClientCycleGraceUntilElapsedMs)
 
     /**
      * Scoped dynamic receiver active ONLY while this handshake manager is running (unregistered in
@@ -184,6 +188,11 @@ class NativeAaHandshakeManager(
                 else -> false
             }
             if (!shouldWakeNow) return
+
+            if (isWithinHeadsetClientCycleGrace(SystemClock.elapsedRealtime())) {
+                AppLog.i("NativeAA: Ignoring expected HEADSET_CLIENT drop during our own OEM cycle ($action).")
+                return
+            }
 
             val device = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
@@ -558,6 +567,19 @@ class NativeAaHandshakeManager(
             AppLog.i("NativeAA: Closing AA_UUID Bluetooth listeners while projection session is active.")
             closeAaListeners()
         }
+        val activeAddr = settings.autoStartBluetoothDeviceMacs.firstOrNull()
+        val adapter = BluetoothHelper.getBluetoothAdapter(context)
+        val bondedTarget = runCatching {
+            if (!activeAddr.isNullOrBlank()) adapter?.bondedDevices?.firstOrNull { it.address == activeAddr }
+            else adapter?.bondedDevices?.firstOrNull()
+        }.getOrNull()
+        if (bondedTarget != null &&
+            BluetoothHelper.handsFreeLinkState(context) == false &&
+            !isVoiceCallActive()
+        ) {
+            AppLog.i("NativeAA: Session active while OEM HEADSET_CLIENT is disconnected — scheduling HFP phone restore for ${bondedTarget.name ?: bondedTarget.address}.")
+            scheduleHeadsetClientRestore(bondedTarget)
+        }
     }
 
     /**
@@ -739,6 +761,9 @@ class NativeAaHandshakeManager(
     private suspend fun cycleHeadsetClientLink(device: BluetoothDevice): Boolean {
         val label = "${device.name ?: "unnamed"} (${device.address})"
         return withHeadsetClientProxy { proxy ->
+            // Protege todo el ciclo disconnect -> reconnect + ventana de reenganche del sistema para que
+            // hfpDropWakeReceiver no interprete nuestro propio disconnect como caída y robe HFP con RFCOMM.
+            headsetClientCycleGraceUntilElapsedMs = SystemClock.elapsedRealtime() + HEADSET_CLIENT_RECONNECT_GAP_MS + 4_500L
             val disconnected = try {
                 val disconnectMethod = proxy.javaClass.getMethod("disconnect", BluetoothDevice::class.java)
                 disconnectMethod.invoke(proxy, device) as? Boolean ?: false
@@ -747,7 +772,10 @@ class NativeAaHandshakeManager(
                 AppLog.i("NativeAA: OEM HEADSET_CLIENT disconnect($label) refused/unavailable: ${cause.javaClass.simpleName}: ${cause.message}")
                 false
             }
-            if (!disconnected) return@withHeadsetClientProxy false
+            if (!disconnected) {
+                headsetClientCycleGraceUntilElapsedMs = 0L
+                return@withHeadsetClientProxy false
+            }
 
             AppLog.i("NativeAA: Cleanly cycling OEM HEADSET_CLIENT link for $label so phone re-reads AA_UUID SDP...")
             AapService.wirelessStatusText.value = context.getString(
@@ -769,7 +797,7 @@ class NativeAaHandshakeManager(
         }
     }
 
-    /** Best-effort request for the car's native `HEADSET_CLIENT` to reattach after a manual RFCOMM poke. */
+    /** Best-effort request for the car's native `HEADSET_CLIENT` to reattach after a manual RFCOMM poke or handoff. */
     private fun scheduleHeadsetClientRestore(device: BluetoothDevice) {
         scope.launch(Dispatchers.IO + CoroutineName("NativeAa-HfpRestore")) {
             // Never run Bluetooth profile work while Wi-Fi association/DHCP is settling.
@@ -779,16 +807,22 @@ class NativeAaHandshakeManager(
                 waited += 500L
             }
             if (isVoiceCallActive()) return@launch
-            withHeadsetClientProxy { proxy ->
-                try {
-                    val connectMethod = proxy.javaClass.getMethod("connect", BluetoothDevice::class.java)
-                    val ok = connectMethod.invoke(proxy, device) as? Boolean ?: false
-                    AppLog.i("NativeAA: Post-poke OEM HEADSET_CLIENT connect(${device.name ?: device.address}) accepted=$ok")
-                    ok
-                } catch (e: Exception) {
-                    val cause = (e as? java.lang.reflect.InvocationTargetException)?.targetException ?: e
-                    AppLog.d("NativeAA: Post-poke OEM HEADSET_CLIENT connect unavailable: ${cause.javaClass.simpleName}")
-                    false
+            repeat(2) { attempt ->
+                if (attempt > 0) {
+                    delay(2_500L)
+                    if (BluetoothHelper.handsFreeLinkState(context) == true || isVoiceCallActive()) return@launch
+                }
+                withHeadsetClientProxy { proxy ->
+                    try {
+                        val connectMethod = proxy.javaClass.getMethod("connect", BluetoothDevice::class.java)
+                        val ok = connectMethod.invoke(proxy, device) as? Boolean ?: false
+                        AppLog.i("NativeAA: Post-poke OEM HEADSET_CLIENT connect(${device.name ?: device.address}, try=${attempt + 1}) accepted=$ok")
+                        ok
+                    } catch (e: Exception) {
+                        val cause = (e as? java.lang.reflect.InvocationTargetException)?.targetException ?: e
+                        AppLog.d("NativeAA: Post-poke OEM HEADSET_CLIENT connect unavailable: ${cause.javaClass.simpleName}")
+                        false
+                    }
                 }
             }
         }

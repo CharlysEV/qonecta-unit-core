@@ -33,9 +33,9 @@ internal class CarPlayAudioFocusController(
 
     internal fun desiredFocusGainFor(channels: Collection<AudioChannel>): Int {
         if (channels.isEmpty()) return AudioManager.AUDIOFOCUS_NONE
-        return if (AudioChannel.MEDIA in channels) {
-            // GAIN_TRANSIENT pauses the C10's FM/DAB radio while CarPlay music plays and allows
-            // the radio to resume automatically once CarPlay stops.
+        return if (AudioChannel.MEDIA in channels || AudioChannel.PHONE in channels) {
+            // GAIN_TRANSIENT pauses the C10's FM/DAB radio while CarPlay music or phone calls play
+            // and allows the radio to resume automatically once CarPlay stops.
             AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
         } else {
             AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
@@ -47,7 +47,7 @@ internal class CarPlayAudioFocusController(
         val desiredGain: Int
         val oldRequest: AudioFocusRequest?
         val generation: Long
-        synchronized(lock) {
+        val hasPhone = synchronized(lock) {
             activeChannels[streamType] = channel
             desiredGain = desiredFocusGainFor(activeChannels.values)
             if (desiredGain == AudioManager.AUDIOFOCUS_NONE ||
@@ -60,9 +60,10 @@ internal class CarPlayAudioFocusController(
             requestGeneration += 1
             generation = requestGeneration
             currentFocusGain = desiredGain
+            AudioChannel.PHONE in activeChannels.values && AudioChannel.MEDIA !in activeChannels.values
         }
         abandonQuietly(manager, oldRequest)
-        requestFocus(manager, desiredGain, generation)
+        requestFocus(manager, desiredGain, generation, isPhone = hasPhone)
     }
 
     fun onStreamStopped(streamType: Int) {
@@ -70,7 +71,7 @@ internal class CarPlayAudioFocusController(
         val desiredGain: Int
         val oldRequest: AudioFocusRequest?
         val generation: Long
-        synchronized(lock) {
+        val hasPhone = synchronized(lock) {
             activeChannels.remove(streamType)
             desiredGain = desiredFocusGainFor(activeChannels.values)
             if (desiredGain == currentFocusGain) return
@@ -79,10 +80,11 @@ internal class CarPlayAudioFocusController(
             requestGeneration += 1
             generation = requestGeneration
             currentFocusGain = desiredGain
+            AudioChannel.PHONE in activeChannels.values && AudioChannel.MEDIA !in activeChannels.values
         }
         abandonQuietly(manager, oldRequest)
         if (desiredGain != AudioManager.AUDIOFOCUS_NONE) {
-            requestFocus(manager, desiredGain, generation)
+            requestFocus(manager, desiredGain, generation, isPhone = hasPhone)
         }
     }
 
@@ -99,7 +101,7 @@ internal class CarPlayAudioFocusController(
         abandonQuietly(manager, oldRequest)
     }
 
-    private fun requestFocus(manager: AudioManager, focusGain: Int, generation: Long) {
+    private fun requestFocus(manager: AudioManager, focusGain: Int, generation: Long, isPhone: Boolean = false) {
         val listener = AudioManager.OnAudioFocusChangeListener { change ->
             handleFocusChange(change, generation)
         }
@@ -113,7 +115,7 @@ internal class CarPlayAudioFocusController(
                     },
                 )
                 .setContentType(
-                    if (focusGain == AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK) {
+                    if (focusGain == AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK || isPhone) {
                         AudioAttributes.CONTENT_TYPE_SPEECH
                     } else {
                         AudioAttributes.CONTENT_TYPE_MUSIC

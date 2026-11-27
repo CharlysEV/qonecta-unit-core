@@ -2,6 +2,8 @@ package com.shilapi.xcertplay
 
 import com.shilapi.xcertplay.airplay.AudioReorderBuffer
 import com.shilapi.xcertplay.airplay.AudioStream
+import com.shilapi.xcertplay.media.AudioChannel
+import com.shilapi.xcertplay.media.CarPlayAudioFocusController
 import com.shilapi.xcertplay.media.MediaAudioBuffer
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -98,5 +100,26 @@ class CarPlayAudioStabilizationTest {
         val wrongPt = wrappedRtp.copyOf().apply { this[1] = 0xD5.toByte() }
         assertNull(AudioStream.extractRetransmitRtp(wrongPt, wrongPt.size))
         assertNull(AudioStream.extractRetransmitRtp(wrappedRtp, 20))
+    }
+
+    @Test
+    fun carPlayPhoneCallTakesTransientForegroundFocus() {
+        val controller = CarPlayAudioFocusController(audioManager = null)
+        assertEquals(
+            android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT,
+            controller.desiredFocusGainFor(listOf(AudioChannel.PHONE)),
+        )
+        assertEquals(
+            android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT,
+            controller.desiredFocusGainFor(listOf(AudioChannel.MEDIA)),
+        )
+        assertEquals(
+            android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK,
+            controller.desiredFocusGainFor(listOf(AudioChannel.NAVIGATION)),
+        )
+        assertEquals(
+            android.media.AudioManager.AUDIOFOCUS_NONE,
+            controller.desiredFocusGainFor(emptyList()),
+        )
     }
 }
