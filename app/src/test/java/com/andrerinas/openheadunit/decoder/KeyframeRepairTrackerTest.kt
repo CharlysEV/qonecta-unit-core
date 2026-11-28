@@ -129,4 +129,25 @@ class KeyframeRepairTrackerTest {
         tracker.reset()
         assertTrue(tracker.isRenderingWithoutKeyframe())
     }
+
+    @Test
+    fun `pre-IDR frames are suppressed only until a keyframe decodes or the safety cap expires`() {
+        val cap = KeyframeRepairTracker.PRE_IDR_SUPPRESS_MAX_MS
+        assertTrue(tracker.shouldSuppressPreIdrRender(0))
+        assertTrue(tracker.shouldSuppressPreIdrRender(cap - 1))
+
+        // Queuing a keyframe and seeing older buffered PTS frames still keeps suppression active.
+        tracker.onKeyframeFed(5_000)
+        assertFalse(tracker.onFrameRendered(4_900))
+        assertTrue(tracker.shouldSuppressPreIdrRender(500))
+
+        // Once the keyframe decodes, suppression lifts immediately.
+        assertTrue(tracker.onFrameRendered(5_000))
+        assertFalse(tracker.shouldSuppressPreIdrRender(500))
+
+        // Reset (e.g. surface swap) suppresses again, but never past PRE_IDR_SUPPRESS_MAX_MS.
+        tracker.reset()
+        assertTrue(tracker.shouldSuppressPreIdrRender(0))
+        assertFalse(tracker.shouldSuppressPreIdrRender(cap))
+    }
 }

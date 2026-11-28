@@ -349,6 +349,10 @@ class VideoDecoder(
     @Volatile var onFirstFrameListener: (() -> Unit)? = null
     @Volatile var lastFrameRenderedMs: Long = 0L
 
+    /** True once an IDR/IRAP keyframe has decoded since the last [setSurface] or [stop]. */
+    val hasDecodedKeyframeSinceSurfaceSet: Boolean
+        get() = keyframeRepair.keyframeDecoded
+
     // Frames rendered since whoever owns the session last zeroed this. Deliberately *not* cleared
     // by stop(), which is what separates it from framesRendered above: that one is a throughput
     // counter and must not straddle a restart, this one must survive every restart the session
@@ -1838,7 +1842,8 @@ class VideoDecoder(
         }
 
         var consecutiveErrors = 0
-        var lastOutputMs = SystemClock.elapsedRealtime()
+        val loopStartMs = SystemClock.elapsedRealtime()
+        var lastOutputMs = loopStartMs
         val self = Thread.currentThread()
 
         while (running && outputThread === self) {
@@ -1867,6 +1872,25 @@ class VideoDecoder(
                         }
                     }
 
+                    val nowMs = SystemClock.elapsedRealtime()
+                    val keyframeJustDecoded = keyframeRepair.onFrameRendered(bufferInfo.presentationTimeUs)
+                    if (!keyframeJustDecoded && keyframeRepair.shouldSuppressPreIdrRender(nowMs - loopStartMs)) {
+                        for (i in 0 until readyCount) {
+                            currentCodec.releaseOutputBuffer(readyIndices[i], false)
+                        }
+                        framesSkippedAtRender += readyCount
+                        lastOutputMs = nowMs
+                        if (keyframeRepair.isRenderingWithoutKeyframe() &&
+                            VideoRecoveryPolicy.canRequestKeyframe(nowMs, lastKeyframeStarvedAskMs)
+                        ) {
+                            lastKeyframeStarvedAskMs = nowMs
+                            AppLog.w("VideoDecoder: suppressing grey pre-IDR P-frames — requesting keyframe repair")
+                            onKeyframeStarved?.invoke()
+                        }
+                        logThroughput()
+                        continue
+                    }
+
                     var alsoRendered = 0
                     val firstToRender = if (pacer != null) { if (readyCount > 2) readyCount - 2 else 0 } else { if (readyCount > 1) readyCount - 1 else 0 }
 
@@ -1885,10 +1909,10 @@ class VideoDecoder(
                         continue
                     }
 
-                    lastFrameRenderedMs = SystemClock.elapsedRealtime()
+                    lastFrameRenderedMs = nowMs
                     renderedThisSession = true
-                    lastOutputMs = lastFrameRenderedMs
-                    if (keyframeRepair.onFrameRendered(bufferInfo.presentationTimeUs)) {
+                    lastOutputMs = nowMs
+                    if (keyframeJustDecoded) {
                         if (keyframeRepair.timestampsUnusable && !loggedUnusableOutputTimestamps) {
                             loggedUnusableOutputTimestamps = true
                             AppLog.w(

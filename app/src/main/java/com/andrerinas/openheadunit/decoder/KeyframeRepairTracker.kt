@@ -82,6 +82,15 @@ class KeyframeRepairTracker {
     fun isRenderingWithoutKeyframe(): Boolean = !decoded && pendingPtsUs == NONE
 
     /**
+     * True while no keyframe has decoded since [reset] and [msSinceCodecStart] is inside
+     * [PRE_IDR_SUPPRESS_MAX_MS], so Qualcomm `c2.qti.avc.decoder` does not paint flat-grey
+     * `Y=128,U=128,V=128` P-frames onto the surface while waiting for the first IDR.
+     */
+    @Synchronized
+    fun shouldSuppressPreIdrRender(msSinceCodecStart: Long): Boolean =
+        !decoded && msSinceCodecStart in 0L until PRE_IDR_SUPPRESS_MAX_MS
+
+    /**
      * Whether a keyframe has been confirmed by frame count rather than by timestamp.
      *
      * True means this component's output timestamps cannot be used, so every repair from here is
@@ -150,5 +159,8 @@ class KeyframeRepairTracker {
 
         /** No keyframe is waiting. Not a valid timestamp: presentation stamps here are never negative. */
         private const val NONE = -1L
+
+        /** Bounded cap on pre-IDR render suppression so an exotic decoder can never stay black. */
+        const val PRE_IDR_SUPPRESS_MAX_MS = 3_000L
     }
 }

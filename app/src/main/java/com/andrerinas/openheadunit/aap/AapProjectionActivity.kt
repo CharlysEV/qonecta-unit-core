@@ -185,6 +185,9 @@ class AapProjectionActivity : SurfaceActivity(), IProjectionView.Callbacks, Vide
                 watchdogHandler.postDelayed(this, 2000)
                 return
             }
+            if (!videoDecoder.hasDecodedKeyframeSinceSurfaceSet) {
+                maybeRecoverWarmRelaunch()
+            }
             val gap = SystemClock.elapsedRealtime() - lastFrame
             val linkQuiet = linkQuietMs()
             val pictureStopped = gap > ProjectionWatchdogPolicy.FRAME_GAP_MS
@@ -223,6 +226,7 @@ class AapProjectionActivity : SurfaceActivity(), IProjectionView.Callbacks, Vide
     // onSurfaceChanged, so each relaunch gets exactly one focus cycle.
     private var lastSurfaceSetMs = 0L
     private var warmRelaunchCycleSpent = false
+    private var releasedVideoFocusOnStop = false
 
     /**
      * A relaunch handed the decoder a fresh surface and no picture has followed it.
@@ -242,7 +246,7 @@ class AapProjectionActivity : SurfaceActivity(), IProjectionView.Callbacks, Vide
         val now = SystemClock.elapsedRealtime()
         val action = WarmRelaunchKeyframePolicy.decide(
             sessionHasRendered = videoDecoder.hasRenderedThisSession,
-            renderedSinceSurfaceSet = videoDecoder.lastFrameRenderedMs != 0L,
+            renderedSinceSurfaceSet = videoDecoder.lastFrameRenderedMs != 0L && videoDecoder.hasDecodedKeyframeSinceSurfaceSet,
             transportStarted = commManager.connectionState.value is CommManager.ConnectionState.TransportStarted,
             msSinceSurfaceSet = now - lastSurfaceSetMs,
             // The link, not the video channel. An idle Android Auto screen sends no video for
@@ -959,9 +963,33 @@ class AapProjectionActivity : SurfaceActivity(), IProjectionView.Callbacks, Vide
 
     override fun onStart() {
         super.onStart()
+        if (releasedVideoFocusOnStop) {
+            releasedVideoFocusOnStop = false
+            if (isSurfaceSet && commManager.connectionState.value is CommManager.ConnectionState.TransportStarted) {
+                AppLog.i("AapProjectionActivity: onStart (foregrounded) -> retaking video focus for fresh IDR")
+                lastSurfaceSetMs = SystemClock.elapsedRealtime()
+                warmRelaunchCycleSpent = false
+                commManager.send(VideoFocusEvent(gain = true, unsolicited = false))
+                watchdogHandler.removeCallbacks(warmRelaunchCheckRunnable)
+                watchdogHandler.postDelayed(
+                    warmRelaunchCheckRunnable,
+                    WarmRelaunchKeyframePolicy.ESCALATE_AFTER_SURFACE_MS
+                )
+            }
+        }
     }
 
     override fun onStop() {
+        if (!isInPictureInPictureMode &&
+            !isChangingConfigurations &&
+            isSurfaceSet &&
+            commManager.connectionState.value is CommManager.ConnectionState.TransportStarted
+        ) {
+            settleFocusCycle()
+            releasedVideoFocusOnStop = true
+            AppLog.i("AapProjectionActivity: onStop (backgrounded) -> releasing video focus so resume brings a fresh IDR")
+            commManager.send(VideoFocusEvent(gain = false, unsolicited = false))
+        }
         super.onStop()
     }
 
@@ -1560,6 +1588,7 @@ class AapProjectionActivity : SurfaceActivity(), IProjectionView.Callbacks, Vide
         videoDecoder.setSurface(surface)
         // A surface arriving inside a cycle's own gap must not strand the pending gain.
         settleFocusCycle()
+        releasedVideoFocusOnStop = false
         lastSurfaceSetMs = SystemClock.elapsedRealtime()
         warmRelaunchCycleSpent = false
         watchdogHandler.removeCallbacks(warmRelaunchCheckRunnable)
@@ -1647,6 +1676,7 @@ class AapProjectionActivity : SurfaceActivity(), IProjectionView.Callbacks, Vide
         AppLog.i("SurfaceCallback: onSurfaceDestroyed. Surface: $surface")
         if (activeSurface === surface) activeSurface = null
         isSurfaceSet = false
+        releasedVideoFocusOnStop = false
         commManager.send(VideoFocusEvent(gain = false, unsolicited = false))
         videoDecoder.stopIfCurrentSurface(surface, DecoderStopPolicy.REASON_SURFACE_DESTROYED)
     }
