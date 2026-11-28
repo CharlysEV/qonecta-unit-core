@@ -452,12 +452,51 @@ internal class AapControlService(
     }
 }
 
+internal class AapControlBluetooth(
+    private val sendMessage: (AapMessage) -> Unit,
+) : AapControl {
+    constructor(aapTransport: AapTransport) : this({ msg -> aapTransport.send(msg) })
+
+    override fun execute(message: AapMessage): Int {
+        when (message.type) {
+            MSG_PAIRING_REQUEST -> {
+                AppLog.i("BT: Pairing request received -> acknowledging already_paired=true (STATUS_SUCCESS)")
+                sendMessage(buildPairingResponse())
+                return 0
+            }
+            MSG_AUTH_DATA -> {
+                AppLog.i("BT: Auth data received -> acknowledging STATUS_SUCCESS")
+                sendMessage(buildAuthResult())
+                return 0
+            }
+            else -> AppLog.w("BT: Unhandled Bluetooth channel msgType=0x${message.type.toString(16)}")
+        }
+        return 0
+    }
+
+    companion object {
+        const val MSG_PAIRING_REQUEST = 0x8001
+        const val MSG_PAIRING_RESPONSE = 0x8002
+        const val MSG_AUTH_DATA = 0x8003
+        const val MSG_AUTH_RESULT = 0x8004
+
+        // BluetoothPairingResponse { field 1 (status): STATUS_SUCCESS = 0; field 2 (already_paired): true }
+        internal fun buildPairingResponse(): AapMessage =
+            AapMessage.raw(Channel.ID_BTH, MSG_PAIRING_RESPONSE, byteArrayOf(0x08, 0x00, 0x10, 0x01))
+
+        // BluetoothAuthenticationResult { field 1 (status): STATUS_SUCCESS = 0 }
+        internal fun buildAuthResult(): AapMessage =
+            AapMessage.raw(Channel.ID_BTH, MSG_AUTH_RESULT, byteArrayOf(0x08, 0x00))
+    }
+}
+
 internal class AapControlGateway(
         private val aapTransport: AapTransport,
         private val serviceControl: AapControl,
         private val mediaControl: AapControl,
         private val touchControl: AapControl,
-        private val sensorControl: AapControl): AapControl {
+        private val sensorControl: AapControl,
+        private val bluetoothControl: AapControl): AapControl {
 
     constructor(aapTransport: AapTransport,
                 micRecorder: MicRecorder,
@@ -468,7 +507,8 @@ internal class AapControlGateway(
             AapControlService(aapTransport, aapAudio, settings, context),
             AapControlMedia(aapTransport, micRecorder, aapAudio),
             AapControlTouch(aapTransport),
-            AapControlSensor(aapTransport, context, settings))
+            AapControlSensor(aapTransport, context, settings),
+            AapControlBluetooth(aapTransport))
 
     override fun execute(message: AapMessage): Int {
         if (message.type == 7) {
@@ -480,6 +520,7 @@ internal class AapControlGateway(
             Channel.ID_CTR -> return serviceControl.execute(message)
             Channel.ID_INP, Channel.ID_CLUSTER_INP -> return touchControl.execute(message)
             Channel.ID_SEN -> return sensorControl.execute(message)
+            Channel.ID_BTH -> return bluetoothControl.execute(message)
             Channel.ID_VID, Channel.ID_CLUSTER_VID, Channel.ID_AUD, Channel.ID_AU1, Channel.ID_AU2, Channel.ID_MIC -> return mediaControl.execute(message)
         }
         return 0

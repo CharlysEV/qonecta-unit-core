@@ -209,21 +209,28 @@ class ServiceDiscoveryResponse(private val context: Context)
                 AppLog.w("[ServiceDiscovery] Head-unit mic unavailable; omitting Channel.ID_MIC and claiming vehicle_type=3 so phone records voice directly")
             }
 
-            // Bluetooth Service
-            if (settings.bluetoothAddress.isNotEmpty()) {
+            // Bluetooth Service — Announce car Bluetooth MAC for HFP/A2DP automatic call routing.
+            // Uses explicit user override if valid, otherwise auto-resolves the head unit's hardware BT MAC.
+            val effectiveBtAddress =
+                com.andrerinas.openheadunit.utils.BluetoothHelper.sanitizeBluetoothMac(settings.bluetoothAddress)
+                    ?: com.andrerinas.openheadunit.utils.BluetoothHelper.resolveLocalBluetoothAddress(context)
+            if (effectiveBtAddress != null) {
                 val bluetooth = Control.Service.newBuilder().also { service ->
                     service.id = Channel.ID_BTH
                     service.bluetoothService = Control.Service.BluetoothService.newBuilder().also {
-                        it.carAddress = settings.bluetoothAddress
+                        it.carAddress = effectiveBtAddress
                         it.addAllSupportedPairingMethods(
-                                listOf(Control.BluetoothPairingMethod.A2DP,
-                                        Control.BluetoothPairingMethod.HFP)
+                            listOf(
+                                Control.BluetoothPairingMethod.HFP,
+                                Control.BluetoothPairingMethod.A2DP,
+                            ),
                         )
                     }.build()
                 }.build()
                 services.add(bluetooth)
+                AppLog.i("[ServiceDiscovery] Announcing Bluetooth Service (HFP/A2DP) carAddress=$effectiveBtAddress")
             } else {
-                AppLog.i("BT MAC Address is empty. Skip bluetooth service")
+                AppLog.i("[ServiceDiscovery] BT MAC address unavailable; skipping Channel.ID_BTH")
             }
 
             val mediaPlaybackStatus = Control.Service.newBuilder().also { service ->

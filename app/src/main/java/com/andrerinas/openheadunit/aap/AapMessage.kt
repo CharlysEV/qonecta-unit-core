@@ -108,6 +108,21 @@ open class AapMessage(
             return proto.serializedSize + MsgType.SIZE + HEADER_SIZE
         }
 
+        internal fun raw(channel: Int, type: Int, payload: ByteArray): AapMessage {
+            val f = flags(channel, type)
+            val total = HEADER_SIZE + MsgType.SIZE + payload.size
+            val buf = ByteArray(total)
+            buf[0] = channel.toByte()
+            buf[1] = f
+            Utils.intToBytes(payload.size + MsgType.SIZE, 2, buf)
+            buf[4] = (type shr 8).toByte()
+            buf[5] = (type and 0xFF).toByte()
+            if (payload.isNotEmpty()) {
+                System.arraycopy(payload, 0, buf, HEADER_SIZE + MsgType.SIZE, payload.size)
+            }
+            return AapMessage(channel, f, type, HEADER_SIZE + MsgType.SIZE, total, buf)
+        }
+
         private fun flags(channel: Int, type: Int): Byte {
             var flags: Byte = 0x0b
             if (channel != Channel.ID_CTR && MsgType.isControl(type)) {
