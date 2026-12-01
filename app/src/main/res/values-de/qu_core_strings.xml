@@ -273,7 +273,7 @@
 
     <string name="cp_host_title">Qonecta Unit CORE · CarPlay</string>
     <string name="cp_host_preparing">Apple CarPlay wird vorbereitet…</string>
-    <string name="cp_host_hint_wireless">iPhone in der Nähe mit Bluetooth und WLAN lassen.\nCarPlay bei Nachfrage erlauben.</string>
+    <string name="cp_host_hint_wireless">iPhone in der Nähe mit Bluetooth und WLAN lassen.\nNICHT manuell mit dem DIRECT-… WLAN verbinden (kein Passwort nötig) – CarPlay am iPhone erlauben.</string>
     <string name="cp_host_hint_usb">USB-Datenkabel nutzen und iPhone entsperren.\n«Vertrauen» und «CarPlay» bestätigen.</string>
     <string name="cp_host_back">Zurück zu CarPlay</string>
     <string name="cp_host_gesture_tip">In CarPlay mit drei Fingern nach unten wischen für Einstellungen.</string>
@@ -285,6 +285,10 @@
     <string name="cp_stage_iphone_unavail">iPhone antwortet nicht. Entsperren und Bluetooth prüfen.</string>
     <string name="cp_stage_unsupported">Kabelloses CarPlay hier nicht unterstützt. USB-Kabel testen.</string>
     <string name="cp_stage_perm">Verbindungsberechtigung erteilen, um fortzufahren.</string>
+    <string name="cp_stage_unlock_iphone">Entsperre dein iPhone und versuche es erneut.</string>
+    <string name="cp_stage_trust_iphone">Tippe auf deinem iPhone auf «Vertrauen» und verbinde erneut.</string>
+    <string name="cp_stage_vpn_error">Erlaube die VPN-/Netzwerkberechtigung im Auto für USB-CarPlay.</string>
+    <string name="cp_stage_usb_data_error">USB-Datenverbindung fehlgeschlagen. Anderes Kabel/Port oder Wi-Fi Direct testen.</string>
     <string name="cp_stage_interrupted">Verbindung unterbrochen. Neuer Versuch…</string>
     <string name="cp_stage_plug_usb">iPhone mit einem USB-Datenkabel verbinden</string>
     <string name="cp_stage_looking">Suche nach gekoppeltem iPhone…</string>

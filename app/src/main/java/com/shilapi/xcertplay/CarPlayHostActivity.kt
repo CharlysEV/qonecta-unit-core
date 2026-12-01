@@ -90,6 +90,65 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
+internal enum class CarPlayStageCategory {
+    WIFI_ON,
+    LOC_PERM,
+    NEARBY_PERM,
+    P2P_RETRY,
+    P2P_RESET,
+    IPHONE_UNAVAIL,
+    UNSUPPORTED,
+    UNLOCK_IPHONE,
+    TRUST_IPHONE,
+    VPN_ERROR,
+    USB_DATA_ERROR,
+    PERM,
+    INTERRUPTED,
+    PLUG_USB,
+    LOOKING,
+    CONNECTING,
+    RECONNECTING,
+    OPENING,
+    PREPARING,
+}
+
+internal fun classifyCarPlayStage(message: String): CarPlayStageCategory = when {
+    message.contains("Turn on Wi-Fi", true) -> CarPlayStageCategory.WIFI_ON
+    message.contains("Allow precise Location", true) -> CarPlayStageCategory.LOC_PERM
+    message.contains("Allow Nearby devices", true) -> CarPlayStageCategory.NEARBY_PERM
+    message.contains("createGroup failed", true) -> CarPlayStageCategory.P2P_RETRY
+    message.contains("needs a reset", true) -> CarPlayStageCategory.P2P_RESET
+    message.contains("socket", true) || message.contains("RFCOMM", true) -> CarPlayStageCategory.IPHONE_UNAVAIL
+    message.contains("unsupported", true) || message.contains("not supported", true) -> CarPlayStageCategory.UNSUPPORTED
+    message.contains("password protected", true) || message.contains("passwordprotected", true) -> CarPlayStageCategory.UNLOCK_IPHONE
+    message.contains("user denied", true) || message.contains("userdeniedpairing", true) -> CarPlayStageCategory.TRUST_IPHONE
+    message.contains("vpnservice", true) ||
+        message.contains("vpn consent", true) ||
+        message.contains("vpn permission", true) -> CarPlayStageCategory.VPN_ERROR
+    message.contains("configuration request", true) ||
+        message.contains("complete carplay usb", true) ||
+        message.contains("usbmux", true) ||
+        message.contains("ncm", true) ||
+        message.contains("could not claim", true) -> CarPlayStageCategory.USB_DATA_ERROR
+    message.contains("denied", true) || message.contains("permission", true) -> CarPlayStageCategory.PERM
+    message.contains("Failed", true) || message.contains("error", true) -> CarPlayStageCategory.INTERRUPTED
+    message.contains("Waiting for iPhone", true) || message.contains("Discovering iPhone", true) -> CarPlayStageCategory.PLUG_USB
+    message.contains("paired", true) -> CarPlayStageCategory.LOOKING
+    message.contains("Bluetooth", true) -> CarPlayStageCategory.CONNECTING
+    message.contains("reconnect", true) || message.contains("ended", true) -> CarPlayStageCategory.RECONNECTING
+    message.contains("active", true) || message.contains("running", true) -> CarPlayStageCategory.OPENING
+    else -> CarPlayStageCategory.PREPARING
+}
+
+internal fun extractStageDetail(message: String): String? {
+    if (!message.startsWith("Failed:", ignoreCase = true) && !message.contains("error", ignoreCase = true)) {
+        return null
+    }
+    val raw = message.replaceFirst(Regex("^(?i)Failed:\\s*"), "").trim()
+    if (raw.isEmpty()) return null
+    return DiagnosticRedactor.redact(raw)?.take(110)?.takeIf { it.isNotBlank() }
+}
+
 /**
  * Full-screen CarPlay host. It renders decoded video through a [TextureView], forwards touch to
  * the active AirPlay session, and drives the complete wired or wireless bring-up through
@@ -246,6 +305,7 @@ class CarPlayHostActivity : ComponentActivity() {
     private var statusView: TextView? = null
     private var statusScrollView: ScrollView? = null
     private var stageStatusView: TextView? = null
+    private var stageDetailView: TextView? = null
     private var resolutionValueView: TextView? = null
     private var resolutionPreviewView: TextView? = null
     private var hotspotStatusView: TextView? = null
@@ -755,6 +815,16 @@ class CarPlayHostActivity : ComponentActivity() {
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
         }
         panel.addView(stage)
+        val detail = TextView(this).apply {
+            textSize = 13.5f
+            gravity = Gravity.CENTER
+            setTextColor(mutedColor)
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(0, dp(6), 0, 0)
+            visibility = View.GONE
+        }
+        panel.addView(detail)
         panel.addView(TextView(this).apply {
             text = if (wirelessEnabled) getString(R.string.cp_host_hint_wireless)
                 else getString(R.string.cp_host_hint_usb)
@@ -792,6 +862,7 @@ class CarPlayHostActivity : ComponentActivity() {
         videoView = video
         gestureOverlay = gestureLayer
         stageStatusView = stage
+        stageDetailView = detail
         connectionPanel = panel
         updateDebugOverlays()
         return root
@@ -3604,6 +3675,15 @@ class CarPlayHostActivity : ComponentActivity() {
     private fun setConnectionStage(message: String) {
         latestStage = message
         stageStatusView?.text = friendlyStage(message)
+        val detail = extractStageDetail(message)
+        stageDetailView?.apply {
+            if (detail != null) {
+                text = detail
+                visibility = View.VISIBLE
+            } else {
+                visibility = View.GONE
+            }
+        }
         updateDebugOverlays()
     }
 
@@ -3612,22 +3692,26 @@ class CarPlayHostActivity : ComponentActivity() {
         connectionPanel?.visibility = if (activeScreenStreamTypes.isEmpty()) View.VISIBLE else View.GONE
     }
 
-    private fun friendlyStage(message: String): String = when {
-        message.contains("Turn on Wi-Fi", true) -> getString(R.string.cp_stage_wifi_on)
-        message.contains("Allow precise Location", true) -> getString(R.string.cp_stage_loc)
-        message.contains("Allow Nearby devices", true) -> getString(R.string.cp_stage_nearby)
-        message.contains("createGroup failed", true) -> getString(R.string.cp_stage_p2p_retry)
-        message.contains("needs a reset", true) -> getString(R.string.cp_stage_p2p_reset)
-        message.contains("socket", true) || message.contains("RFCOMM", true) -> getString(R.string.cp_stage_iphone_unavail)
-        message.contains("unsupported", true) || message.contains("not supported", true) -> getString(R.string.cp_stage_unsupported)
-        message.contains("denied", true) || message.contains("permission", true) -> getString(R.string.cp_stage_perm)
-        message.contains("Failed", true) || message.contains("error", true) -> getString(R.string.cp_stage_interrupted)
-        message.contains("Waiting for iPhone", true) || message.contains("Discovering iPhone", true) -> getString(R.string.cp_stage_plug_usb)
-        message.contains("paired", true) -> getString(R.string.cp_stage_looking)
-        message.contains("Bluetooth", true) -> getString(R.string.cp_stage_connecting)
-        message.contains("reconnect", true) || message.contains("ended", true) -> getString(R.string.cp_stage_reconnecting)
-        message.contains("active", true) || message.contains("running", true) -> getString(R.string.cp_stage_opening)
-        else -> getString(R.string.cp_host_preparing)
+    private fun friendlyStage(message: String): String = when (classifyCarPlayStage(message)) {
+        CarPlayStageCategory.WIFI_ON -> getString(R.string.cp_stage_wifi_on)
+        CarPlayStageCategory.LOC_PERM -> getString(R.string.cp_stage_loc)
+        CarPlayStageCategory.NEARBY_PERM -> getString(R.string.cp_stage_nearby)
+        CarPlayStageCategory.P2P_RETRY -> getString(R.string.cp_stage_p2p_retry)
+        CarPlayStageCategory.P2P_RESET -> getString(R.string.cp_stage_p2p_reset)
+        CarPlayStageCategory.IPHONE_UNAVAIL -> getString(R.string.cp_stage_iphone_unavail)
+        CarPlayStageCategory.UNSUPPORTED -> getString(R.string.cp_stage_unsupported)
+        CarPlayStageCategory.UNLOCK_IPHONE -> getString(R.string.cp_stage_unlock_iphone)
+        CarPlayStageCategory.TRUST_IPHONE -> getString(R.string.cp_stage_trust_iphone)
+        CarPlayStageCategory.VPN_ERROR -> getString(R.string.cp_stage_vpn_error)
+        CarPlayStageCategory.USB_DATA_ERROR -> getString(R.string.cp_stage_usb_data_error)
+        CarPlayStageCategory.PERM -> getString(R.string.cp_stage_perm)
+        CarPlayStageCategory.INTERRUPTED -> getString(R.string.cp_stage_interrupted)
+        CarPlayStageCategory.PLUG_USB -> getString(R.string.cp_stage_plug_usb)
+        CarPlayStageCategory.LOOKING -> getString(R.string.cp_stage_looking)
+        CarPlayStageCategory.CONNECTING -> getString(R.string.cp_stage_connecting)
+        CarPlayStageCategory.RECONNECTING -> getString(R.string.cp_stage_reconnecting)
+        CarPlayStageCategory.OPENING -> getString(R.string.cp_stage_opening)
+        CarPlayStageCategory.PREPARING -> getString(R.string.cp_host_preparing)
     }
 
     private fun appendLog(message: String) {

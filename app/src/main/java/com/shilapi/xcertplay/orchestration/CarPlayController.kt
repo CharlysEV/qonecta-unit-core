@@ -128,6 +128,37 @@ internal fun isWirelessHandoffInProgress(
     sessionActive: Boolean,
 ): Boolean = handoffRequested || tunnelActive || sessionActive
 
+internal fun isRetryableCarPlayError(error: Throwable, message: String): Boolean {
+    if (error is IphoneUsbException.PermissionDenied || error is I2cTransportException.PermissionDenied) {
+        return false
+    }
+    val lower = message.lowercase(Locale.US)
+    val nonRetryableMarkers = listOf(
+        "bluetooth is not enabled",
+        "bluetooth adapter is unavailable",
+        "no longer paired",
+        "no unambiguous bonded iphone",
+        "multiple bonded iphones",
+        "car hotspot is off",
+        "manual hotspot ssid is not configured",
+        "permission was denied",
+        "permission was not granted",
+        "wi-fi is off",
+        "wifi is off",
+        "wi-fi is disabled",
+        "userdeniedpairing",
+        "user denied",
+        "passwordprotected",
+        "password protected",
+        "pairingdialogresponsepending",
+        "authenticationfailed",
+        "does not support wi-fi direct",
+        "vpnservice.establish returned null",
+        "vpn permission revoked",
+    )
+    return nonRetryableMarkers.none { lower.contains(it) }
+}
+
 /**
  * Wires the complete wired or wireless CarPlay path: MFi coprocessor discovery, iPhone bring-up,
  * iAP2 control, transport setup, and the AirPlay media/input sessions.
@@ -1334,16 +1365,40 @@ class CarPlayController(
     }
 
     private fun beginReenumeration(device: UsbDevice) {
+        val previousDeviceId = device.deviceId
         phase = Phase.REENUMERATION
         reenumerationAttempts += 1
         onStatus(CarPlayStatus.SelectingConfiguration)
         iphoneHost.requestCarPlayReenumerationAsync(device, executor) { transition ->
             when (transition) {
-                IphoneUsbHost.TransitionResult.ReenumerationRequested ->
+                IphoneUsbHost.TransitionResult.ReenumerationRequested -> {
                     onStatus(CarPlayStatus.WaitingForReenumeration)
+                    scheduleAvailabilityPoll(Phase.REENUMERATION) {
+                        checkReenumeratedIphone(previousDeviceId)
+                    }
+                }
                 is IphoneUsbHost.TransitionResult.Failed -> fail(transition.error)
             }
         }
+    }
+
+    private fun checkReenumeratedIphone(previousDeviceId: Int) {
+        if (closed || phase != Phase.REENUMERATION) return
+        val reattached = iphoneHost.discover().firstOrNull { candidate ->
+            IphoneCarPlayConfiguration.find(candidate) != null || candidate.deviceId != previousDeviceId
+        }
+        if (reattached == null) {
+            scheduleAvailabilityPoll(Phase.REENUMERATION) {
+                checkReenumeratedIphone(previousDeviceId)
+            }
+            return
+        }
+        availabilityPollGeneration.incrementAndGet()
+        debugLog(
+            "wired iPhone re-enumerated via poll vid=0x${reattached.vendorId.toString(16)} " +
+                "pid=0x${reattached.productId.toString(16)}",
+        )
+        requestIphonePermission(reattached)
     }
 
     private fun onIphoneDetached(device: UsbDevice) {
@@ -1949,32 +2004,8 @@ class CarPlayController(
         onStatus(CarPlayStatus.Failed(message, wifiResetRequired = wifiResetRequired, retryable = retryable))
     }
 
-    private fun isRetryableFailure(error: Throwable, message: String): Boolean {
-        if (error is IphoneUsbException.PermissionDenied || error is I2cTransportException.PermissionDenied) {
-            return false
-        }
-        val lower = message.lowercase(Locale.US)
-        val nonRetryableMarkers = listOf(
-            "bluetooth is not enabled",
-            "bluetooth adapter is unavailable",
-            "no longer paired",
-            "no unambiguous bonded iphone",
-            "multiple bonded iphones",
-            "car hotspot is off",
-            "manual hotspot ssid is not configured",
-            "permission was denied",
-            "permission was not granted",
-            "wi-fi is off",
-            "wifi is off",
-            "wi-fi is disabled",
-            "userdeniedpairing",
-            "passwordprotected",
-            "pairingdialogresponsepending",
-            "authenticationfailed",
-            "does not support wi-fi direct",
-        )
-        return nonRetryableMarkers.none { lower.contains(it) }
-    }
+    private fun isRetryableFailure(error: Throwable, message: String): Boolean =
+        isRetryableCarPlayError(error, message)
 
     private fun debugLog(message: String) {
         Log.i(IphoneCarPlayConfiguration.TAG, message)

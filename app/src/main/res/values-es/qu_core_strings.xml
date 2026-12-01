@@ -275,7 +275,7 @@
     <!-- Pantalla de espera CarPlayHostActivity -->
     <string name="cp_host_title">Qonecta Unit CORE · CarPlay</string>
     <string name="cp_host_preparing">Preparando Apple CarPlay…</string>
-    <string name="cp_host_hint_wireless">Mantén tu iPhone cerca con Bluetooth y Wi-Fi activos.\nPermite CarPlay si aparece el aviso en tu iPhone.</string>
+    <string name="cp_host_hint_wireless">Mantén tu iPhone cerca con Bluetooth y Wi-Fi activos.\nNO te conectes a mano a la Wi-Fi DIRECT-… (no requiere contraseña): acepta CarPlay en el iPhone.</string>
     <string name="cp_host_hint_usb">Usa un cable USB de datos y desbloquea tu iPhone.\nAcepta «Confiar» y «CarPlay» si tu iPhone lo solicita.</string>
     <string name="cp_host_back">Volver a CarPlay</string>
     <string name="cp_host_gesture_tip">Dentro de CarPlay, desliza hacia abajo con tres dedos para abrir ajustes.</string>
@@ -287,6 +287,10 @@
     <string name="cp_stage_iphone_unavail">Tu iPhone no responde. Desbloquéalo y revisa el Bluetooth.</string>
     <string name="cp_stage_unsupported">Esta unidad no admite CarPlay inalámbrico aquí. Prueba con Cable USB.</string>
     <string name="cp_stage_perm">Acepta el permiso de conexión para continuar.</string>
+    <string name="cp_stage_unlock_iphone">Desbloquea tu iPhone y vuelve a intentarlo.</string>
+    <string name="cp_stage_trust_iphone">Acepta «Confiar» en tu iPhone y vuelve a conectar.</string>
+    <string name="cp_stage_vpn_error">Acepta el permiso de red/VPN del coche para CarPlay USB.</string>
+    <string name="cp_stage_usb_data_error">No se pudo abrir el enlace USB de datos. Prueba otro cable/puerto o Wi-Fi Direct.</string>
     <string name="cp_stage_interrupted">Conexión interrumpida. Reintentando…</string>
     <string name="cp_stage_plug_usb">Conecta tu iPhone con un cable USB de datos</string>
     <string name="cp_stage_looking">Buscando tu iPhone vinculado…</string>

@@ -275,7 +275,7 @@
     <!-- CarPlayHostActivity connecting overlay -->
     <string name="cp_host_title">Qonecta Unit Extended · CarPlay</string>
     <string name="cp_host_preparing">正在准备 Apple CarPlay…</string>
-    <string name="cp_host_hint_wireless">请将 iPhone 放在附近并保持蓝牙与 Wi-Fi 开启。\n若 iPhone 弹出提示，请允许使用 CarPlay。</string>
+    <string name="cp_host_hint_wireless">请将 iPhone 放在附近并保持蓝牙与 Wi-Fi 开启。\n请勿手动连接 DIRECT-… Wi-Fi（无需输入密码），在 iPhone 上允许 CarPlay 即可。</string>
     <string name="cp_host_hint_usb">请使用 USB 数据线并解锁 iPhone。\n若弹出提示，请轻点「信任」并允许使用 CarPlay。</string>
     <string name="cp_host_back">返回 CarPlay</string>
     <string name="cp_host_gesture_tip">在 CarPlay 界面中，三指下滑可打开设置。</string>
@@ -287,6 +287,10 @@
     <string name="cp_stage_iphone_unavail">您的 iPhone 无响应，请解锁并检查蓝牙。</string>
     <string name="cp_stage_unsupported">当前环境不支持无线 CarPlay，请尝试 USB 数据线。</string>
     <string name="cp_stage_perm">请允许连接权限以继续。</string>
+    <string name="cp_stage_unlock_iphone">请解锁您的 iPhone 后重试。</string>
+    <string name="cp_stage_trust_iphone">请在 iPhone 上点击「信任」后重新连接。</string>
+    <string name="cp_stage_vpn_error">请在车机上允许 CarPlay USB 所需的 VPN/网络权限。</string>
+    <string name="cp_stage_usb_data_error">无法建立 USB 数据连接，请更换数据线/接口或使用 Wi-Fi Direct。</string>
     <string name="cp_stage_interrupted">连接已中断，正在重试…</string>
     <string name="cp_stage_plug_usb">请使用 USB 数据线连接您的 iPhone</string>
     <string name="cp_stage_looking">正在搜索已配对的 iPhone…</string>
