@@ -46,6 +46,7 @@ class AndroidMediaSink(
     audioManager: AudioManager? = null,
     onExternalAudioFocusLost: () -> Unit = {},
     private val experimentalCarMicEnabled: Boolean = false,
+    private val alternateScreenEnabled: Boolean = false,
 ) : MediaSink {
     private val screenStateLock = Any()
     private val activeScreenTypes = mutableSetOf<Int>()
@@ -84,7 +85,7 @@ class AndroidMediaSink(
     }
 
     fun setSurface(type: Int, surface: Surface) {
-        if (type == ALT_SCREEN_TYPE) return
+        if (type == ALT_SCREEN_TYPE && !alternateScreenEnabled) return
         surfaces[type] = surface
         videoDecoders[type]?.setSurface(surface)
     }
@@ -103,23 +104,23 @@ class AndroidMediaSink(
     }
 
     override fun onVideoCodec(type: Int, codec: VideoCodec) {
-        if (type == ALT_SCREEN_TYPE) return
+        if (type == ALT_SCREEN_TYPE && !alternateScreenEnabled) return
         pendingVideoCodec[type] = codec
     }
 
     override fun onVideoConfig(type: Int, codecData: ByteArray) {
-        if (type == ALT_SCREEN_TYPE) return
+        if (type == ALT_SCREEN_TYPE && !alternateScreenEnabled) return
         val codec = pendingVideoCodec[type] ?: VideoCodec.H264
         videoDecoder(type).configure(codec, codecData)
     }
 
     override fun onVideoFrame(type: Int, naluBytes: ByteArray) {
-        if (type == ALT_SCREEN_TYPE) return
+        if (type == ALT_SCREEN_TYPE && !alternateScreenEnabled) return
         videoDecoder(type).submit(naluBytes)
     }
 
     override fun onScreenStreamActive(type: Int, active: Boolean) {
-        if (type == ALT_SCREEN_TYPE) return
+        if (type == ALT_SCREEN_TYPE && !alternateScreenEnabled) return
         if (!active) {
             videoRecoveryHandlers.remove(type)
             videoDiagnosticHandlers.remove(type)
@@ -194,8 +195,9 @@ class AndroidMediaSink(
                 type == ALT_SCREEN_TYPE &&
                     (alternateVideoWidth ?: 0) > 0 &&
                     (alternateVideoHeight ?: 0) > 0
+            val initialSurface = if (type == ALT_SCREEN_TYPE) surfaces[type] else (surfaces[type] ?: defaultSurface)
             VideoDecoder(
-                surfaces[type] ?: defaultSurface,
+                initialSurface,
                 if (useAlternateSize) alternateVideoWidth!! else videoWidth,
                 if (useAlternateSize) alternateVideoHeight!! else videoHeight,
                 preferSoftwareHevcDecoder,

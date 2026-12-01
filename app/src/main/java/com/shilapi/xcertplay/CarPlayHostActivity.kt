@@ -2993,6 +2993,8 @@ class CarPlayHostActivity : ComponentActivity() {
         videoWidth: Int,
         videoHeight: Int,
         controllerGeneration: Int,
+        alternateVideoWidth: Int? = null,
+        alternateVideoHeight: Int? = null,
     ): AndroidMediaSink {
         // Capture this session's log: late decoder shutdown must not write into a new session.
         val diagnosticLog = sessionLog
@@ -3001,8 +3003,8 @@ class CarPlayHostActivity : ComponentActivity() {
             surface = null,
             videoWidth = videoWidth,
             videoHeight = videoHeight,
-            alternateVideoWidth = null,
-            alternateVideoHeight = null,
+            alternateVideoWidth = alternateVideoWidth,
+            alternateVideoHeight = alternateVideoHeight,
             preferSoftwareHevcDecoder = hevcSoftwareDecoderEnabled,
             advancedAudioChannelMapping = advancedAudioChannelMapping,
             onScreenStreamActiveChanged = { type, active ->
@@ -3028,6 +3030,7 @@ class CarPlayHostActivity : ComponentActivity() {
                 }
             },
             experimentalCarMicEnabled = microphoneAvailable,
+            alternateScreenEnabled = alternateVideoWidth != null && alternateVideoHeight != null,
         )
     }
 
@@ -3215,6 +3218,8 @@ class CarPlayHostActivity : ComponentActivity() {
             videoWidth = airPlayConfig.main.widthPixels,
             videoHeight = airPlayConfig.main.heightPixels,
             controllerGeneration = controllerGeneration,
+            alternateVideoWidth = airPlayConfig.cluster?.widthPixels,
+            alternateVideoHeight = airPlayConfig.cluster?.heightPixels,
         )
         sink = renderer
         currentSurface?.let(::attachSurface)
@@ -3263,6 +3268,8 @@ class CarPlayHostActivity : ComponentActivity() {
             videoWidth = airPlayConfig.main.widthPixels,
             videoHeight = airPlayConfig.main.heightPixels,
             controllerGeneration = controllerGeneration,
+            alternateVideoWidth = airPlayConfig.cluster?.widthPixels,
+            alternateVideoHeight = airPlayConfig.cluster?.heightPixels,
         )
         sink = renderer
         currentSurface?.let(::attachSurface)
