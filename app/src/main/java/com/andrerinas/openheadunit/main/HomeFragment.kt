@@ -986,7 +986,13 @@ class HomeFragment : Fragment() {
             .setPositiveButton(R.string.cp_dlg_reset_confirm_ok) { _, _ ->
                 CarPlayBackgroundSession.stop {
                     activity?.runOnUiThread {
-                        if (isAdded) resetCarPlayP2pGroup()
+                        if (!isAdded) return@runOnUiThread
+                        viewLifecycleOwner.lifecycleScope.launch {
+                            withContext(Dispatchers.IO) {
+                                AapService.releaseWirelessForHandoff(1200L)
+                            }
+                            if (isAdded) resetCarPlayP2pGroup()
+                        }
                     }
                 }
             }
@@ -1002,18 +1008,57 @@ class HomeFragment : Fragment() {
             return
         }
         val channel = manager.initialize(ctx, ctx.mainLooper, null)
+        val mainHandler = android.os.Handler(ctx.mainLooper)
+        val clearRecordedP2pOwnership = {
+            ctx.getSharedPreferences("p2p_ownership", Context.MODE_PRIVATE)
+                .edit().remove("network_name").apply()
+            ctx.getSharedPreferences("carplay_wifi_p2p", Context.MODE_PRIVATE)
+                .edit().remove("owned_ssid").apply()
+        }
         try {
             manager.requestGroupInfo(channel) { group ->
                 if (group == null) {
                     channel.close()
+                    clearRecordedP2pOwnership()
                     startCarPlayConnection(wireless = true)
                     return@requestGroupInfo
                 }
                 manager.removeGroup(channel, object : WifiP2pManager.ActionListener {
                     override fun onSuccess() {
-                        channel.close()
-                        Toast.makeText(ctx, getString(R.string.qu_home_reset_wifi_toast), Toast.LENGTH_SHORT).show()
-                        startCarPlayConnection(wireless = true)
+                        val deadline = SystemClock.elapsedRealtime() + 4000L
+                        fun waitUntilRemoved() {
+                            if (!isAdded) {
+                                channel.close()
+                                return
+                            }
+                            try {
+                                manager.requestGroupInfo(channel) { remaining ->
+                                    when {
+                                        remaining == null -> {
+                                            channel.close()
+                                            clearRecordedP2pOwnership()
+                                            if (isAdded) {
+                                                Toast.makeText(ctx, getString(R.string.qu_home_reset_wifi_toast), Toast.LENGTH_SHORT).show()
+                                                startCarPlayConnection(wireless = true)
+                                            }
+                                        }
+                                        SystemClock.elapsedRealtime() >= deadline -> {
+                                            channel.close()
+                                            if (isAdded) {
+                                                Toast.makeText(ctx, getString(R.string.cp_toast_p2p_busy), Toast.LENGTH_LONG).show()
+                                            }
+                                        }
+                                        else -> mainHandler.postDelayed({ waitUntilRemoved() }, 200L)
+                                    }
+                                }
+                            } catch (_: SecurityException) {
+                                channel.close()
+                                if (isAdded) {
+                                    Toast.makeText(ctx, getString(R.string.core_toast_location_p2p), Toast.LENGTH_LONG).show()
+                                }
+                            }
+                        }
+                        waitUntilRemoved()
                     }
                     override fun onFailure(reason: Int) {
                         channel.close()

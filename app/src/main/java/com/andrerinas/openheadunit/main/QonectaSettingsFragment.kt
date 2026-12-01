@@ -721,10 +721,69 @@ class QonectaSettingsFragment : Fragment() {
                 val btnRow = LinearLayout(requireContext()).apply { orientation = LinearLayout.HORIZONTAL }
                 btnRow.addView(
                     pillActionButton(getString(R.string.qu_set_reset_p2p_now), primary = true) {
-                        ContextCompat.startForegroundService(requireContext(), Intent(requireContext(), AapService::class.java).apply {
-                            action = AapService.ACTION_RESTART_WIFI_DIRECT
-                        })
-                        Toast.makeText(requireContext(), getString(R.string.qu_home_reset_wifi_toast), Toast.LENGTH_SHORT).show()
+                        val ctx = requireContext()
+                        val useCarPlayReset = settings.lastHomeProtocol == "carplay" ||
+                            com.shilapi.xcertplay.CarPlayBackgroundSession.hasSession()
+                        if (useCarPlayReset) {
+                            val clearOwnership = {
+                                ctx.getSharedPreferences("p2p_ownership", Context.MODE_PRIVATE)
+                                    .edit().remove("network_name").apply()
+                                ctx.getSharedPreferences("carplay_wifi_p2p", Context.MODE_PRIVATE)
+                                    .edit().remove("owned_ssid").apply()
+                            }
+                            com.shilapi.xcertplay.CarPlayBackgroundSession.stop {
+                                activity?.runOnUiThread {
+                                    if (!isAdded) return@runOnUiThread
+                                    viewLifecycleOwner.lifecycleScope.launch {
+                                        withContext(Dispatchers.IO) {
+                                            AapService.releaseWirelessForHandoff(1200L)
+                                        }
+                                        if (!isAdded) return@launch
+                                        val manager = ctx.getSystemService(android.net.wifi.p2p.WifiP2pManager::class.java)
+                                        if (manager == null) {
+                                            Toast.makeText(ctx, getString(R.string.cp_toast_no_p2p), Toast.LENGTH_LONG).show()
+                                            return@launch
+                                        }
+                                        val p2pChannel = manager.initialize(ctx, ctx.mainLooper, null)
+                                        try {
+                                            manager.requestGroupInfo(p2pChannel) { group ->
+                                                if (group == null) {
+                                                    p2pChannel.close()
+                                                    clearOwnership()
+                                                    Toast.makeText(ctx, getString(R.string.qu_home_reset_wifi_toast), Toast.LENGTH_SHORT).show()
+                                                    return@requestGroupInfo
+                                                }
+                                                manager.removeGroup(p2pChannel, object : android.net.wifi.p2p.WifiP2pManager.ActionListener {
+                                                    override fun onSuccess() {
+                                                        p2pChannel.close()
+                                                        clearOwnership()
+                                                        if (isAdded) {
+                                                            Toast.makeText(ctx, getString(R.string.qu_home_reset_wifi_toast), Toast.LENGTH_SHORT).show()
+                                                        }
+                                                    }
+                                                    override fun onFailure(reason: Int) {
+                                                        p2pChannel.close()
+                                                        if (isAdded) {
+                                                            Toast.makeText(ctx, getString(R.string.cp_toast_p2p_fail), Toast.LENGTH_LONG).show()
+                                                        }
+                                                    }
+                                                })
+                                            }
+                                        } catch (_: SecurityException) {
+                                            p2pChannel.close()
+                                            if (isAdded) {
+                                                Toast.makeText(ctx, getString(R.string.core_toast_location_p2p), Toast.LENGTH_LONG).show()
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            ContextCompat.startForegroundService(ctx, Intent(ctx, AapService::class.java).apply {
+                                action = AapService.ACTION_RESTART_WIFI_DIRECT
+                            })
+                            Toast.makeText(ctx, getString(R.string.qu_home_reset_wifi_toast), Toast.LENGTH_SHORT).show()
+                        }
                     },
                     LinearLayout.LayoutParams(0, dp(52), 1f).apply { marginEnd = dp(10) },
                 )

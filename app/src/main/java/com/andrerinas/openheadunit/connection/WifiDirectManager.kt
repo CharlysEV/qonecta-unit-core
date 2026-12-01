@@ -1381,6 +1381,17 @@ class WifiDirectManager(private val context: Context) : WifiP2pManager.Connectio
         lastConfirmedGroupFrequencyMhz = 0
         AapService.wifiDirectChannelInfo.value = null
         AapService.wifiCoexistenceWarning.value = null
+        if (!sessionOwnership.requested) {
+            val mgr = manager
+            val ch = channel
+            if (mgr != null && ch != null) {
+                removeOwnedGroup(mgr, ch, object : WifiP2pManager.ActionListener {
+                    override fun onSuccess() {}
+                    override fun onFailure(reason: Int) {}
+                }, notifyOnForeign = true)
+            }
+            return
+        }
         recreateNativeGroup(forceStandard = false)
     }
 
@@ -1936,7 +1947,10 @@ class WifiDirectManager(private val context: Context) : WifiP2pManager.Connectio
     /** A removeGroup call acts on the whole radio, even when another app now owns it. */
     @SuppressLint("MissingPermission")
     private fun removeOwnedGroup(
-        mgr: WifiP2pManager?, ch: WifiP2pManager.Channel?, listener: WifiP2pManager.ActionListener,
+        mgr: WifiP2pManager?,
+        ch: WifiP2pManager.Channel?,
+        listener: WifiP2pManager.ActionListener,
+        notifyOnForeign: Boolean = false,
     ) {
         if (mgr == null || ch == null) {
             listener.onSuccess()
@@ -1946,48 +1960,64 @@ class WifiDirectManager(private val context: Context) : WifiP2pManager.Connectio
         try {
             mgr.requestGroupInfo(ch) { group ->
                 if (gen != generation) {
-                    listener.onSuccess()
+                    listener.onFailure(WifiP2pManager.BUSY)
                     return@requestGroupInfo
                 }
                 if (group == null) {
+                    ownershipPrefs.edit().remove("network_name").apply()
                     listener.onSuccess()
                 } else {
-                    if (com.shilapi.xcertplay.CarPlayBackgroundSession.hasSession()) {
-                        AppLog.i("WifiDirectManager: CarPlay owns P2P radio; skipping removeGroup for ${group.networkName}")
-                        listener.onSuccess()
-                        return@requestGroupInfo
-                    }
                     if (group.isGroupOwner && !group.networkName.isNullOrBlank() && !sessionOwnership.owns(true, group.networkName)) {
                         val savedOwned = ownershipPrefs.getString("network_name", null)
                         if (group.networkName == savedOwned) {
                             sessionOwnership.expect(group.networkName)
                         }
                     }
+                    // Tear down AA's own group first, even if CarPlay handoff has already started.
                     if (sessionOwnership.owns(group.isGroupOwner, group.networkName)) {
                         try {
                             mgr.removeGroup(ch, object : WifiP2pManager.ActionListener {
-                                override fun onSuccess() { if (gen == generation) listener.onSuccess() }
-                                override fun onFailure(reason: Int) { if (gen == generation) listener.onFailure(reason) }
+                                override fun onSuccess() {
+                                    ownershipPrefs.edit().remove("network_name").apply()
+                                    if (gen == generation) listener.onSuccess()
+                                    else listener.onFailure(WifiP2pManager.BUSY)
+                                }
+                                override fun onFailure(reason: Int) {
+                                    if (gen == generation) listener.onFailure(reason)
+                                    else listener.onFailure(WifiP2pManager.BUSY)
+                                }
                             })
                         } catch (se: SecurityException) {
                             AppLog.w("WifiDirectManager: removeGroup denied: ${se.message}")
                             if (gen == generation) listener.onFailure(WifiP2pManager.ERROR)
+                            else listener.onFailure(WifiP2pManager.BUSY)
                         }
+                    } else if (com.shilapi.xcertplay.CarPlayBackgroundSession.hasSession()) {
+                        AppLog.i("WifiDirectManager: CarPlay owns P2P radio; skipping removeGroup for ${group.networkName}")
+                        listener.onSuccess()
                     } else {
                         // Do not call a retry continuation: it would immediately contend with the owner.
                         foreignGroupDetected()
+                        if (notifyOnForeign) {
+                            listener.onFailure(WifiP2pManager.BUSY)
+                        }
                     }
                 }
             }
         } catch (se: SecurityException) {
             AppLog.w("WifiDirectManager: requestGroupInfo denied in removeOwnedGroup: ${se.message}")
             if (gen == generation) listener.onFailure(WifiP2pManager.ERROR)
+            else listener.onFailure(WifiP2pManager.BUSY)
         }
     }
 
     fun stop(onGroupRemoved: (() -> Unit)? = null) {
         AppLog.i("WifiDirectManager: Stopping and cleaning up...")
-        val hadGroupOrPending = sessionOwnership.networkName != null || isGroupCreatingOrCreated || isGroupOwner
+        val savedOwnedName = ownershipPrefs.getString("network_name", null)
+        val hadGroupOrPending = sessionOwnership.networkName != null ||
+            !savedOwnedName.isNullOrBlank() ||
+            isGroupCreatingOrCreated ||
+            isGroupOwner
         sessionOwnership.stop()
         credentialsEpoch++
         credentialResolutionThread?.interrupt()
@@ -2014,11 +2044,10 @@ class WifiDirectManager(private val context: Context) : WifiP2pManager.Connectio
         isReceiverRegistered = false
 
         val finishStop = {
-            ownershipPrefs.edit().remove("network_name").apply()
             onGroupRemoved?.invoke()
         }
 
-        if (hadGroupOrPending && manager != null && channel != null && !com.shilapi.xcertplay.CarPlayBackgroundSession.hasSession()) {
+        if (hadGroupOrPending && manager != null && channel != null) {
             removeOwnedGroup(manager, channel, object : WifiP2pManager.ActionListener {
                 override fun onSuccess() {
                     AppLog.d("WifiDirectManager: Final group removal success")
@@ -2028,7 +2057,7 @@ class WifiDirectManager(private val context: Context) : WifiP2pManager.Connectio
                     AppLog.d("WifiDirectManager: Final group removal failed: $reason")
                     finishStop()
                 }
-            })
+            }, notifyOnForeign = true)
         } else {
             finishStop()
         }

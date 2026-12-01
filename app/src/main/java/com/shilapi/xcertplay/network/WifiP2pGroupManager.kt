@@ -50,6 +50,7 @@ class WifiP2pGroupManager(
     private var pendingSuccess: (() -> Boolean)? = null
     private var carPlayConfirmed = false
     private val ownership = appContext.getSharedPreferences("carplay_wifi_p2p", Context.MODE_PRIVATE)
+    private val aaOwnership = appContext.getSharedPreferences("p2p_ownership", Context.MODE_PRIVATE)
     private val ssidPrefix by lazy {
         // ANDROID_ID is scoped to the signing key, user and device on our supported OS versions.
         val id = runCatching { Settings.Secure.getString(appContext.contentResolver, Settings.Secure.ANDROID_ID) }
@@ -118,16 +119,31 @@ class WifiP2pGroupManager(
             val existing = requestGroupInfo(attempt, p2pChannel, REQUEST_POLL_NANOS, requireResponse = true)
             diagnostic("Wi-Fi P2P existingGroup=${existing != null}")
             if (existing != null) {
-                if (!P2pOwnership.canReclaim(existing.isGroupOwner, existing.networkName,
-                        ownership.getString("owned_ssid", null), ssidPrefix)) {
+                val carPlayOwned = ownership.getString("owned_ssid", null)
+                val aaOwned = aaOwnership.getString("network_name", null)
+                if (!P2pOwnership.canReclaim(
+                        existing.isGroupOwner,
+                        existing.networkName,
+                        carPlayOwned,
+                        ssidPrefix,
+                        additionalRecorded = aaOwned,
+                    )
+                ) {
                     throw P2pResetRequiredException()
                 }
-                diagnostic("Wi-Fi P2P reclaiming retained owned group")
+                val reclaimingAaGroup = !aaOwned.isNullOrBlank() && existing.networkName == aaOwned
+                diagnostic(
+                    if (reclaimingAaGroup) "Wi-Fi P2P reclaiming retained Android Auto group"
+                    else "Wi-Fi P2P reclaiming retained owned group",
+                )
                 removeGroupBlocking(p2pChannel)
                 val removalDeadline = minOf(deadlineNanos, deadlineAfter(REMOVE_GROUP_TIMEOUT_MILLIS))
                 while (requestGroupInfo(attempt, p2pChannel, REQUEST_POLL_NANOS, requireResponse = true) != null) {
                     if (remainingNanos(removalDeadline) == 0L) throw IOException("Wi-Fi Direct reset did not finish")
                     synchronized(stateLock) { waitNanos(TimeUnit.MILLISECONDS.toNanos(100)) }
+                }
+                if (reclaimingAaGroup) {
+                    aaOwnership.edit().remove("network_name").commit()
                 }
             }
 

@@ -11,10 +11,18 @@ internal object P2pOwnership {
         return "DIRECT-dp" + digest.take(6).joinToString("") { "%02x".format(it.toInt() and 255) } + "-"
     }
 
-    fun canReclaim(isOwner: Boolean, ssid: String?, recorded: String?, prefix: String): Boolean =
+    fun canReclaim(
+        isOwner: Boolean,
+        ssid: String?,
+        recorded: String?,
+        prefix: String,
+        additionalRecorded: String? = null,
+    ): Boolean =
         isOwner && !ssid.isNullOrBlank() &&
-            (ssid == recorded || (ssid.startsWith(prefix) &&
-                ssid.removePrefix(prefix).matches(Regex("[A-Za-z0-9]{4}"))))
+            (ssid == recorded ||
+                (!additionalRecorded.isNullOrBlank() && ssid == additionalRecorded) ||
+                (ssid.startsWith(prefix) &&
+                    ssid.removePrefix(prefix).matches(Regex("[A-Za-z0-9]{4}"))))
 }
 
 class P2pResetRequiredException : IOException("An existing Wi-Fi Direct connection needs a reset")
