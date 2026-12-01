@@ -40,6 +40,8 @@ class NcmUsbBridge internal constructor(
     private var queuedBytes = 0
     private var buffered = ByteArray(0)
     private var bufferedSize = 0
+    private var resyncSkippedBytes = 0
+    private var loggedResync = false
     private val readBuffer = ByteArray(READ_CHUNK_BYTES)
     // Bulk IN uses one persistent async request: bulkTransfer() pins its byte[] in a JNI critical
     // section for the whole wait, which blocks ART's GC thread flip and, with it, every other USB
@@ -176,29 +178,72 @@ class NcmUsbBridge internal constructor(
 
     private fun drainFrames() {
         while (true) {
-            if (bufferedSize < 12) return
+            if (bufferedSize < 4) return
             if (readU32(buffered, 0) != Ntb16Codec.NTH16_SIG) {
-                throw failSession("NCM read buffer does not begin with an NTB16 header")
+                val sigOffset = findNth16SignatureOffset(buffered, bufferedSize)
+                if (sigOffset > 0) {
+                    resyncSkippedBytes += sigOffset
+                    logResyncSkip(sigOffset, buffered.hex(16))
+                    if (resyncSkippedBytes > MAX_RESYNC_SKIP_BYTES) {
+                        throw failSession(
+                            "NCM stream out of sync after $resyncSkippedBytes bytes (head=${buffered.hex(16)})",
+                        )
+                    }
+                    consumeBuffered(sigOffset)
+                    continue
+                }
+                val keep = minOf(3, bufferedSize)
+                val discard = bufferedSize - keep
+                if (discard > 0) {
+                    resyncSkippedBytes += discard
+                    logResyncSkip(discard, buffered.hex(16))
+                    if (resyncSkippedBytes > MAX_RESYNC_SKIP_BYTES) {
+                        throw failSession(
+                            "NCM read stream has no NTB16 header after $resyncSkippedBytes bytes (head=${buffered.hex(16)})",
+                        )
+                    }
+                    consumeBuffered(discard)
+                }
+                return
             }
+            if (bufferedSize < 12) return
             val blockLength = readU16(buffered, 8)
-            if (blockLength < 28) throw failSession("Invalid NTB16 block length $blockLength")
+            if (blockLength < 28) {
+                resyncSkippedBytes += 4
+                logResyncSkip(4, buffered.hex(16))
+                if (resyncSkippedBytes > MAX_RESYNC_SKIP_BYTES) {
+                    throw failSession("Invalid NTB16 block length $blockLength after resync")
+                }
+                consumeBuffered(4)
+                continue
+            }
             if (bufferedSize < blockLength) return
+            resyncSkippedBytes = 0
+            loggedResync = false
             val hasZeroPad = (blockLength % USB_PACKET_SIZE == 0) &&
                 bufferedSize > blockLength &&
                 buffered[blockLength].toInt() == 0
-            // USB 2.0 512B-aligned NTBs may carry a 1-byte 0x00 short-packet pad, while USB 3.0
-            // (1024B) or ZLP-framed NTBs start the next NTH16 ('N') immediately after blockLength.
-            if ((blockLength % USB_PACKET_SIZE == 0) && bufferedSize > blockLength && !hasZeroPad) {
-                val nextByte = buffered[blockLength].toInt() and 0xff
-                if (nextByte != (Ntb16Codec.NTH16_SIG and 0xff)) {
-                    throw failSession("Invalid NTB16 short-packet pad")
-                }
-            }
             val wireLength = blockLength + if (hasZeroPad) 1 else 0
             for (frame in Ntb16Codec.parse(buffered, 0, blockLength)) enqueueFrame(frame)
-            val remaining = bufferedSize - wireLength
-            buffered.copyInto(buffered, 0, wireLength, bufferedSize)
-            bufferedSize = remaining
+            consumeBuffered(wireLength)
+        }
+    }
+
+    private fun consumeBuffered(count: Int) {
+        val remaining = bufferedSize - count
+        if (remaining > 0) {
+            buffered.copyInto(buffered, 0, count, bufferedSize)
+        }
+        bufferedSize = remaining.coerceAtLeast(0)
+    }
+
+    private fun logResyncSkip(skipped: Int, headHex: String) {
+        if (!loggedResync) {
+            loggedResync = true
+            Log.w(
+                IphoneCarPlayConfiguration.TAG,
+                "ncm resyncing stream: skipped=$skipped totalSkipped=$resyncSkippedBytes head=$headHex",
+            )
         }
     }
 
@@ -306,7 +351,22 @@ class NcmUsbBridge internal constructor(
         private const val STATUS_POLL_INTERVAL_MILLIS = 500L
         private const val MAX_QUEUED_FRAMES = 256
         private const val MAX_QUEUED_BYTES = 1 shl 20
+        private const val MAX_RESYNC_SKIP_BYTES = 256 * 1024
         private const val NANOS_PER_MILLISECOND = 1_000_000L
+
+        internal fun findNth16SignatureOffset(source: ByteArray, length: Int): Int {
+            val limit = minOf(source.size, length) - 4
+            if (limit < 0) return -1
+            for (i in 0..limit) {
+                val word =
+                    (source[i].toInt() and 0xff) or
+                        ((source[i + 1].toInt() and 0xff) shl 8) or
+                        ((source[i + 2].toInt() and 0xff) shl 16) or
+                        ((source[i + 3].toInt() and 0xff) shl 24)
+                if (word == Ntb16Codec.NTH16_SIG) return i
+            }
+            return -1
+        }
 
         /** Claims and activates the NCM control/data interfaces; owns the connection on success. */
         fun open(connection: UsbDeviceConnection, function: NcmFunctionDiscovery.NcmFunction): NcmUsbBridge {
@@ -347,6 +407,19 @@ class NcmUsbBridge internal constructor(
                     }
                     claimed.add(function.data)
                 }
+                val ntbFormatRc = connection.controlTransfer(
+                    UsbConstants.USB_DIR_OUT or UsbConstants.USB_TYPE_CLASS or USB_RECIP_INTERFACE,
+                    CDC_NCM_SET_NTB_FORMAT,
+                    0,
+                    function.control.id,
+                    null,
+                    0,
+                    USB_CONTROL_TIMEOUT_MILLIS,
+                )
+                Log.i(
+                    IphoneCarPlayConfiguration.TAG,
+                    "ncm SET_NTB_FORMAT(NTB16) iface=${function.control.id} rc=$ntbFormatRc",
+                )
                 val altSelected = connection.setInterface(function.data)
                 Log.i(
                     IphoneCarPlayConfiguration.TAG,
@@ -436,5 +509,7 @@ class NcmUsbBridge internal constructor(
         private const val CDC_ETHERNET_SUBTYPE = 0x0f
         private const val USB_ENGLISH_US = 0x0409
         private const val USB_CONTROL_TIMEOUT_MILLIS = 1_000
+        private const val USB_RECIP_INTERFACE = 0x01
+        private const val CDC_NCM_SET_NTB_FORMAT = 0x84
     }
 }

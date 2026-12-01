@@ -43,7 +43,7 @@ class AudioTrackWrapper(
     companion object {
         private const val AUDIO_BUFFER_POOL_LIMIT = 16
         private const val MIN_POOLED_AUDIO_BUFFER_SIZE = 4096
-        internal const val MAX_AUDIO_TRACK_BUFFER_BYTES = 512 * 1024
+        internal const val MAX_AUDIO_TRACK_BUFFER_BYTES = 768 * 1024
 
         internal fun computeBufferSizeBytes(
             safeMin: Int,

@@ -32,7 +32,7 @@ class AapControlBluetoothTest {
         assertEquals(AapControlBluetooth.MSG_PAIRING_RESPONSE, pairingResp.type)
         // 4-byte AAP header + 2-byte msgType + 4-byte payload = 10 bytes; frame len = 6
         assertEquals(10, pairingResp.size)
-        assertArrayEquals(byteArrayOf(0x08, 0x00, 0x10, 0x01), pairingResp.data.copyOfRange(6, 10))
+        assertArrayEquals(byteArrayOf(0x08, 0x01, 0x10, 0x01), pairingResp.data.copyOfRange(6, 10))
 
         ctrl.execute(AapMessage.raw(Channel.ID_BTH, AapControlBluetooth.MSG_AUTH_DATA, byteArrayOf()))
         assertEquals(2, sent.size)

@@ -185,7 +185,9 @@ class AapProjectionActivity : SurfaceActivity(), IProjectionView.Callbacks, Vide
                 watchdogHandler.postDelayed(this, 2000)
                 return
             }
-            if (!videoDecoder.hasDecodedKeyframeSinceSurfaceSet) {
+            if (videoDecoder.hasDecodedKeyframeSinceSurfaceSet) {
+                awaitingWarmRelaunchKeyframe = false
+            } else if (awaitingWarmRelaunchKeyframe) {
                 maybeRecoverWarmRelaunch()
             }
             val gap = SystemClock.elapsedRealtime() - lastFrame
@@ -227,6 +229,7 @@ class AapProjectionActivity : SurfaceActivity(), IProjectionView.Callbacks, Vide
     private var lastSurfaceSetMs = 0L
     private var warmRelaunchCycleSpent = false
     private var releasedVideoFocusOnStop = false
+    private var awaitingWarmRelaunchKeyframe = false
 
     /**
      * A relaunch handed the decoder a fresh surface and no picture has followed it.
@@ -969,7 +972,8 @@ class AapProjectionActivity : SurfaceActivity(), IProjectionView.Callbacks, Vide
                 AppLog.i("AapProjectionActivity: onStart (foregrounded) -> retaking video focus for fresh IDR")
                 lastSurfaceSetMs = SystemClock.elapsedRealtime()
                 warmRelaunchCycleSpent = false
-                commManager.send(VideoFocusEvent(gain = true, unsolicited = false))
+                awaitingWarmRelaunchKeyframe = true
+                commManager.send(VideoFocusEvent(gain = true, unsolicited = true))
                 watchdogHandler.removeCallbacks(warmRelaunchCheckRunnable)
                 watchdogHandler.postDelayed(
                     warmRelaunchCheckRunnable,
@@ -987,8 +991,9 @@ class AapProjectionActivity : SurfaceActivity(), IProjectionView.Callbacks, Vide
         ) {
             settleFocusCycle()
             releasedVideoFocusOnStop = true
+            awaitingWarmRelaunchKeyframe = false
             AppLog.i("AapProjectionActivity: onStop (backgrounded) -> releasing video focus so resume brings a fresh IDR")
-            commManager.send(VideoFocusEvent(gain = false, unsolicited = false))
+            commManager.send(VideoFocusEvent(gain = false, unsolicited = true))
         }
         super.onStop()
     }
@@ -1589,6 +1594,7 @@ class AapProjectionActivity : SurfaceActivity(), IProjectionView.Callbacks, Vide
         // A surface arriving inside a cycle's own gap must not strand the pending gain.
         settleFocusCycle()
         releasedVideoFocusOnStop = false
+        awaitingWarmRelaunchKeyframe = true
         lastSurfaceSetMs = SystemClock.elapsedRealtime()
         warmRelaunchCycleSpent = false
         watchdogHandler.removeCallbacks(warmRelaunchCheckRunnable)
@@ -1677,7 +1683,8 @@ class AapProjectionActivity : SurfaceActivity(), IProjectionView.Callbacks, Vide
         if (activeSurface === surface) activeSurface = null
         isSurfaceSet = false
         releasedVideoFocusOnStop = false
-        commManager.send(VideoFocusEvent(gain = false, unsolicited = false))
+        awaitingWarmRelaunchKeyframe = false
+        commManager.send(VideoFocusEvent(gain = false, unsolicited = true))
         videoDecoder.stopIfCurrentSurface(surface, DecoderStopPolicy.REASON_SURFACE_DESTROYED)
     }
 

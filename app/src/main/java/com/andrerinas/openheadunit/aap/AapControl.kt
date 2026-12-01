@@ -480,9 +480,9 @@ internal class AapControlBluetooth(
         const val MSG_AUTH_DATA = 0x8003
         const val MSG_AUTH_RESULT = 0x8004
 
-        // BluetoothPairingResponse { field 1 (status): STATUS_SUCCESS = 0; field 2 (already_paired): true }
+        // BluetoothPairingResponse { field 1 (already_paired): true; field 2 (status): OK = 1 }
         internal fun buildPairingResponse(): AapMessage =
-            AapMessage.raw(Channel.ID_BTH, MSG_PAIRING_RESPONSE, byteArrayOf(0x08, 0x00, 0x10, 0x01))
+            AapMessage.raw(Channel.ID_BTH, MSG_PAIRING_RESPONSE, byteArrayOf(0x08, 0x01, 0x10, 0x01))
 
         // BluetoothAuthenticationResult { field 1 (status): STATUS_SUCCESS = 0 }
         internal fun buildAuthResult(): AapMessage =

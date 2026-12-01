@@ -496,11 +496,11 @@ internal class AapAudio(
         private const val AUDIO_BUFS_SIZE = 65536 * 4  // Up to 256 Kbytes
         private const val DUCK_VOLUME_FACTOR = 0.4f
         private const val UNDUCK_DELAY_MS = 1500L
-        internal const val WIRELESS_MEDIA_MIN_BUFFER_MS = 1200
-        internal const val WIRELESS_COEX_MEDIA_MIN_BUFFER_MS = 1800
-        internal const val WIRELESS_MEDIA_PREROLL_MS = 240
-        internal const val WIRELESS_COEX_MEDIA_PREROLL_MS = 360
-        internal const val WIRELESS_MEDIA_MIN_QUEUE_CAPACITY = 120
+        internal const val WIRELESS_MEDIA_MIN_BUFFER_MS = 2400
+        internal const val WIRELESS_COEX_MEDIA_MIN_BUFFER_MS = 3200
+        internal const val WIRELESS_MEDIA_PREROLL_MS = 500
+        internal const val WIRELESS_COEX_MEDIA_PREROLL_MS = 700
+        internal const val WIRELESS_MEDIA_MIN_QUEUE_CAPACITY = 240
 
         internal fun mediaMinBufferDurationMs(
             channel: Int,

@@ -209,11 +209,11 @@ class ServiceDiscoveryResponse(private val context: Context)
                 AppLog.w("[ServiceDiscovery] Head-unit mic unavailable; omitting Channel.ID_MIC and claiming vehicle_type=3 so phone records voice directly")
             }
 
-            // Bluetooth Service — Announce car Bluetooth MAC for HFP/A2DP automatic call routing.
-            // Uses explicit user override if valid, otherwise auto-resolves the head unit's hardware BT MAC.
+            // Bluetooth Service — only announce Channel.ID_BTH when the user explicitly provides a valid MAC.
+            // Auto-announcing the head unit's internal BT MAC triggers mid-handshake/USB Communication Error 6
+            // on phones whose Android Auto pairing flow expects manual OEM HFP bonding only.
             val effectiveBtAddress =
                 com.andrerinas.openheadunit.utils.BluetoothHelper.sanitizeBluetoothMac(settings.bluetoothAddress)
-                    ?: com.andrerinas.openheadunit.utils.BluetoothHelper.resolveLocalBluetoothAddress(context)
             if (effectiveBtAddress != null) {
                 val bluetooth = Control.Service.newBuilder().also { service ->
                     service.id = Channel.ID_BTH

@@ -41,36 +41,38 @@ class WirelessAaStabilityPolicyTest {
     fun computeBufferSizeEnforcesFloorFrameAlignmentAndCeiling() {
         // 48 kHz stereo 16-bit PCM = 4 bytes/frame -> 192,000 bytes/sec
         val bytesPerFrame = 4
-        val floor1200 = AudioTrackWrapper.computeBufferSizeBytes(
+        // 2400 ms at 48 kHz stereo = 460,800 bytes
+        val floor2400 = AudioTrackWrapper.computeBufferSizeBytes(
             safeMin = 7680,
             multiplier = 1,
             sampleRateInHz = 48_000,
             bytesPerFrame = bytesPerFrame,
-            minBufferDurationMs = 1200,
+            minBufferDurationMs = 2400,
         )
-        assertEquals(230_400, floor1200)
-        assertEquals(0, floor1200 % bytesPerFrame)
+        assertEquals(460_800, floor2400)
+        assertEquals(0, floor2400 % bytesPerFrame)
 
-        // 1800 ms at 48 kHz stereo = 345,600 bytes
-        val floor1800 = AudioTrackWrapper.computeBufferSizeBytes(
+        // 3200 ms at 48 kHz stereo = 614,400 bytes
+        val floor3200 = AudioTrackWrapper.computeBufferSizeBytes(
             safeMin = 7680,
             multiplier = 8,
             sampleRateInHz = 48_000,
             bytesPerFrame = bytesPerFrame,
-            minBufferDurationMs = 1800,
+            minBufferDurationMs = 3200,
         )
-        assertEquals(345_600, floor1800)
-        assertEquals(0, floor1800 % bytesPerFrame)
+        assertEquals(614_400, floor3200)
+        assertEquals(0, floor3200 % bytesPerFrame)
 
-        // Explicit larger multiplier (e.g. 64 * 10_000) caps safely at MAX_AUDIO_TRACK_BUFFER_BYTES (512 KB)
+        // Explicit larger multiplier (e.g. 64 * 10_000) caps safely at MAX_AUDIO_TRACK_BUFFER_BYTES (768 KB)
         val capped = AudioTrackWrapper.computeBufferSizeBytes(
             safeMin = 20_000,
             multiplier = 40,
             sampleRateInHz = 48_000,
             bytesPerFrame = bytesPerFrame,
-            minBufferDurationMs = 1800,
+            minBufferDurationMs = 3200,
         )
         assertEquals(AudioTrackWrapper.MAX_AUDIO_TRACK_BUFFER_BYTES, capped)
+        assertEquals(768 * 1024, capped)
         assertTrue(capped % bytesPerFrame == 0)
     }
 
@@ -97,20 +99,20 @@ class WirelessAaStabilityPolicyTest {
             AapAudio.mediaPreRollDurationMs(Channel.ID_AUD, isWireless = true, coexistenceWarningActive = true),
         )
 
-        // 240 ms @ 48 kHz stereo 16-bit = 46,080 bytes
-        val pre240 = AudioTrackWrapper.computePreRollBytes(
-            bufferSizeBytes = 230_400,
+        // 500 ms @ 48 kHz stereo 16-bit = 96,000 bytes
+        val pre500 = AudioTrackWrapper.computePreRollBytes(
+            bufferSizeBytes = 460_800,
             sampleRateInHz = 48_000,
             bytesPerFrame = 4,
-            preRollDurationMs = 240,
+            preRollDurationMs = 500,
         )
-        assertEquals(46_080, pre240)
-        assertEquals(0, pre240 % 4)
+        assertEquals(96_000, pre500)
+        assertEquals(0, pre500 % 4)
 
         assertEquals(
             0,
             AudioTrackWrapper.computePreRollBytes(
-                bufferSizeBytes = 230_400,
+                bufferSizeBytes = 460_800,
                 sampleRateInHz = 48_000,
                 bytesPerFrame = 4,
                 preRollDurationMs = 0,
