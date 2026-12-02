@@ -1,6 +1,6 @@
 ## DiAuto vs Qonecta+ — comparativa de base común
 
-Ambos derivan del mismo proyecto, **Open Headunit** de andreknieriem (a su vez revival del `headunit` de Mike Reid). Lo confirma el `namespace = "com.andrerinas.openheadunit"` idéntico en los dos `app/build.gradle(.kts)`. Lo que cambia es el `applicationId`: DiAuto compila como `com.andrerinas.headunitrevived` (con flavor `.bydhudtest`), Qonecta+ como `com.headqlink.app` (comentario explícito en su gradle: *"headqlink: identificador propio del fork"*). Ninguno de los dos se disfraza de otra app.
+Ambos derivan del mismo proyecto, **Open Headunit** de andreknieriem (a su vez revival del `headunit` de Mike Reid). Lo confirma el `namespace = "com.andrerinas.openheadunit"` idéntico en los dos `app/build.gradle(.kts)`. Lo que cambia es el `applicationId`: DiAuto compila como `com.andrerinas.headunitrevived` (con flavor `.bydhudtest`) y Qonecta+ como `com.headqlink.app`.
 
 ### 1. Ancestro común confirmado (capa AAP / decoder / ssl / connection)
 

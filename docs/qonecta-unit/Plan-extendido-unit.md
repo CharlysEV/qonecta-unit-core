@@ -549,11 +549,11 @@ Los ficheros van a `U/java/com/headqlink/link/`, con el mismo nombre que en `Q/`
    & $adb -s emulator-5554 shell wm size 1920x882
    & $adb -s emulator-5554 shell wm density 200
    ```
-4. **Instalar:** `& $adb -s emulator-5554 install -r (Get-ChildItem app\build\outputs\apk\github\debug\*.apk).FullName`. La APK se llama `com.headqlink.unit_*_debug.apk` (`build.gradle.kts:204`).
-5. **Idioma**, para que las capturas salgan en castellano: `& $adb -s emulator-5554 shell cmd locale set-app-locales com.headqlink.unit --locales es-ES`. DiAuto declara `localeConfig`, y el emulador es API 35. Si la hora sale en UTC, no importa para las capturas.
+4. **Instalar:** `& $adb -s emulator-5554 install -r (Get-ChildItem app\build\outputs\apk\github\debug\*.apk).FullName`. La APK se llama `QonectaUnit_*_debug.apk` (`build.gradle.kts`).
+5. **Idioma**, para que las capturas salgan en castellano: `& $adb -s emulator-5554 shell cmd locale set-app-locales com.tencent.qqmusiccar --locales es-ES`. DiAuto declara `localeConfig`, y el emulador es API 35. Si la hora sale en UTC, no importa para las capturas.
 6. **Abrir en DEMO:**
    ```
-   & $adb -s emulator-5554 shell am start -n com.headqlink.unit/com.andrerinas.openheadunit.aap.AapProjectionActivity --ez qu_demo true --es qu_demo_estado ok --es qu_modo extendido
+   & $adb -s emulator-5554 shell am start -n com.tencent.qqmusiccar/com.andrerinas.openheadunit.aap.AapProjectionActivity --ez qu_demo true --es qu_demo_estado ok --es qu_modo extendido
    ```
    - Automotive arranca con el usuario 10 en primer plano. Si `am start` no encuentra la actividad, añadir `--user current`.
    - Cada `am start` posterior con otro estado llega a la actividad por `onNewIntent`.
