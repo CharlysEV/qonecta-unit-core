@@ -204,7 +204,27 @@ class VideoDecoder(
     @Volatile private var surfaceDetached = false
     @Volatile private var outputThread: Thread? = null
     @Volatile private var running = false
-    private var startTime = 0L
+    @Volatile private var startTime = 0L
+
+    /**
+     * Wi-Fi projection: play decoded frames out through [WirelessFramePacer] instead of skipping
+     * to the newest frame of each burst. Set per session by the transport; USB keeps the
+     * lowest-latency path untouched.
+     */
+    @Volatile var wirelessSmoothing = false
+        set(value) {
+            if (field != value) AppLog.i("VideoDecoder: wireless jitter smoothing ${if (value) "ON" else "OFF"}")
+            field = value
+        }
+    private val wirelessPacer = WirelessFramePacer()
+
+    // For the on-screen meter (read from the UI; racy by design, display only).
+    val wirelessDelayMs: Long get() = wirelessPacer.lastDelayNs / 1_000_000
+    val wirelessJitterMs: Long get() = wirelessPacer.jitterNs / 1_000_000
+    val wirelessUsesPhoneClock: Boolean get() = wirelessPacer.usingSourceClock
+    /** Frames skipped in the last throughput window (about 5 s). */
+    @Volatile var lastWindowSkipped = 0L
+        private set
 
     private var mWidth = 0
     private var mHeight = 0
@@ -294,7 +314,36 @@ class VideoDecoder(
     // sat inside dequeueInputBuffer nothing else on the link was dispatched and the socket went
     // undrained, which turned a busy decoder into stalled audio and late keepalives. Frames are
     // copied on the way in because the transport reuses the buffer it hands us.
-    private class PendingFrame(var data: ByteArray, var size: Int, var arrivalNanos: Long)
+    private class PendingFrame(var data: ByteArray, var size: Int, var arrivalNanos: Long, var sourceUs: Long = 0L)
+
+    /** Phone timestamp of the frame being handed in by [decode]; read by [enqueueForFeed]. */
+    private var currentSourceUs = 0L
+
+    /**
+     * Codec pts -> phone timestamp, for the frames in flight inside the codec. The pts stays the
+     * arrival time (keyframe repair and the stall logic are built on it); this only lets the output
+     * side find the phone's timestamp again. Small and fixed: a codec holds a handful of frames.
+     */
+    private val sourceRingPts = LongArray(64)
+    private val sourceRingUs = LongArray(64)
+    private var sourceRingNext = 0
+    private val sourceRingLock = Any()
+
+    private fun rememberSourceTimestamp(pts: Long, sourceUs: Long) {
+        if (sourceUs <= 0L) return
+        synchronized(sourceRingLock) {
+            sourceRingPts[sourceRingNext] = pts
+            sourceRingUs[sourceRingNext] = sourceUs
+            sourceRingNext = (sourceRingNext + 1) % sourceRingPts.size
+        }
+    }
+
+    private fun sourceTimestampFor(pts: Long): Long = synchronized(sourceRingLock) {
+        for (i in sourceRingPts.indices) {
+            if (sourceRingPts[i] == pts && sourceRingUs[i] > 0L) return sourceRingUs[i]
+        }
+        0L
+    }
     // Derived once per decoder rather than per session: the queue is allocated here, and fpsLimit
     // only changes when the user changes it, which restarts the service that owns this object.
     private val frameQueueCapacity = VideoFeedQueuePolicy.capacityFor(settings.fpsLimit)
@@ -675,8 +724,16 @@ class VideoDecoder(
      * [notifyFrameDropped] for the shape of that ask and why it stays silent before the first
      * rendered frame.
      */
-    fun decode(buffer: ByteArray, offset: Int, size: Int, forceSoftware: Boolean, codecName: String) {
+    fun decode(
+        buffer: ByteArray,
+        offset: Int,
+        size: Int,
+        forceSoftware: Boolean,
+        codecName: String,
+        sourceTimestampUs: Long = 0L,
+    ) {
         synchronized(this) {
+            currentSourceUs = sourceTimestampUs
             // Input-side liveness: bytes are arriving from the phone right now.
             lastInputBytesReceivedMs = SystemClock.elapsedRealtime()
 
@@ -838,6 +895,7 @@ class VideoDecoder(
         // a few milliseconds, so timestamps taken there would give a dozen frames near-identical
         // values and flatten the cadence the codec sees.
         frame.arrivalNanos = System.nanoTime()
+        frame.sourceUs = currentSourceUs
 
         if (!frameQueue.offer(frame)) {
             // The codec has not taken a frame for as long as this queue holds. Drop the one that
@@ -926,7 +984,7 @@ class VideoDecoder(
             try {
                 if (!running || feedThread !== self || codec == null) continue
                 val buf = ByteBuffer.wrap(frame.data, 0, frame.size)
-                when (feedInputBuffer(buf, frame.arrivalNanos)) {
+                when (feedInputBuffer(buf, frame.arrivalNanos, frame.sourceUs)) {
                     FeedResult.FED -> framesFed++
                     // Counted and answered where the real buffer capacity is known.
                     FeedResult.DROPPED_TOO_LARGE -> {}
@@ -1633,7 +1691,7 @@ class VideoDecoder(
      * the codec as a frame of its own and corrupts the picture as surely as the loss it was
      * trying to avoid - that is what the old truncate-and-feed path did.
      */
-    private fun feedInputBuffer(buffer: ByteBuffer, arrivalNanos: Long): FeedResult {
+    private fun feedInputBuffer(buffer: ByteBuffer, arrivalNanos: Long, sourceUs: Long = 0L): FeedResult {
         val currentCodec = codec ?: return FeedResult.NO_INPUT_BUFFER
         try {
             var inputIndex = -1
@@ -1728,6 +1786,7 @@ class VideoDecoder(
 
             val pts = ((if (arrivalNanos > 0L) arrivalNanos else System.nanoTime()) - startTime) / 1000
 
+            rememberSourceTimestamp(pts, sourceUs)
             currentCodec.queueInputBuffer(inputIndex, 0, inputBuffer.limit(), pts, flags)
             if (isKeyframe) {
                 // Fed, not yet repaired. The picture counts as repaired at the output side, where
@@ -1771,6 +1830,7 @@ class VideoDecoder(
         val fed = framesFed - lastLoggedFramesFed
         val dropped = framesDropped - lastLoggedFramesDropped
         val skipped = framesSkippedAtRender - lastLoggedFramesSkippedAtRender
+        lastWindowSkipped = skipped
         val inputWait = inputWaitMs - lastLoggedInputWaitMs
         lastThroughputLogMs = now
         lastLoggedFramesRendered = framesRendered
@@ -1784,7 +1844,13 @@ class VideoDecoder(
         AppLog.i(
             "Throughput over ${elapsed}ms: rendered=$rendered (${renderedFps}fps), " +
                 "fed=$fed (${fedFps}fps), dropped=$dropped, skipped=$skipped, " +
-                "inputWait=${inputWait}ms, codec=$currentCodecName"
+                "inputWait=${inputWait}ms, codec=$currentCodecName" +
+                if (wirelessSmoothing) {
+                    ", jitterBuf=${wirelessPacer.lastDelayNs / 1_000_000}ms " +
+                        "srcInterval=${wirelessPacer.intervalNs / 1_000_000}ms " +
+                        "clock=${if (wirelessPacer.usingSourceClock) "phone" else "estimated"} " +
+                        "jitter=${wirelessPacer.jitterNs / 1_000_000}ms"
+                } else ""
         )
         reportBackpressure(elapsed, inputWait, dropped)
     }
@@ -1840,6 +1906,29 @@ class VideoDecoder(
             codec.releaseOutputBuffer(index, target)
             return true
         }
+        /** Wi-Fi path: hold the frame until its paced release time, or skip it if it is too late. */
+        fun releaseSmoothed(codec: MediaCodec, index: Int, ptsUs: Long): Boolean {
+            val base = startTime
+            val arrivalNs = if (base > 0L && ptsUs > 0L) base + ptsUs * 1000L else 0L
+            val target = wirelessPacer.plan(arrivalNs, System.nanoTime(), sourceTimestampFor(ptsUs))
+            if (target == null) {
+                codec.releaseOutputBuffer(index, false)
+                framesSkippedAtRender++
+                return false
+            }
+            val waitNs = target - System.nanoTime()
+            if (waitNs > 1_000_000L) {
+                try {
+                    Thread.sleep(waitNs / 1_000_000L, (waitNs % 1_000_000L).toInt())
+                } catch (e: InterruptedException) {
+                    codec.releaseOutputBuffer(index, false)
+                    Thread.currentThread().interrupt()
+                    return false
+                }
+            }
+            codec.releaseOutputBuffer(index, true)
+            return true
+        }
 
         var consecutiveErrors = 0
         val loopStartMs = SystemClock.elapsedRealtime()
@@ -1857,10 +1946,13 @@ class VideoDecoder(
             try {
                 val outputIndex = currentCodec.dequeueOutputBuffer(bufferInfo, 10000L)
                 if (outputIndex >= 0) {
+                    // Wi-Fi: one frame per pass, each paced by WirelessFramePacer; the frames behind
+                    // it wait in the codec instead of being collected here to be skipped.
+                    val smooth = wirelessSmoothing && pacer != null
                     readyIndices[0] = outputIndex
                     var readyCount = 1
                     var passes = 0
-                    while (readyCount <= MAX_CATCHUP_SKIPS && passes < MAX_CATCHUP_SKIPS * 2) {
+                    while (!smooth && readyCount <= MAX_CATCHUP_SKIPS && passes < MAX_CATCHUP_SKIPS * 2) {
                         passes++
                         val readyIndex = currentCodec.dequeueOutputBuffer(bufferInfo, 0L)
                         if (readyIndex >= 0) {
@@ -1902,7 +1994,11 @@ class VideoDecoder(
                         if (releaseFrame(currentCodec, readyIndices[i])) alsoRendered++
                     }
                     val renderIndex = readyIndices[readyCount - 1]
-                    val lastRendered = releaseFrame(currentCodec, renderIndex)
+                    val lastRendered = if (smooth) {
+                        releaseSmoothed(currentCodec, renderIndex, bufferInfo.presentationTimeUs)
+                    } else {
+                        releaseFrame(currentCodec, renderIndex)
+                    }
                     val totalRenderedThisPass = alsoRendered + if (lastRendered) 1 else 0
                     if (totalRenderedThisPass == 0) {
                         logThroughput()

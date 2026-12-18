@@ -63,16 +63,16 @@ class WirelessAaStabilityPolicyTest {
         assertEquals(614_400, floor3200)
         assertEquals(0, floor3200 % bytesPerFrame)
 
-        // Explicit larger multiplier (e.g. 64 * 10_000) caps safely at MAX_AUDIO_TRACK_BUFFER_BYTES (768 KB)
+        // Explicit larger multiplier (e.g. 64 * 20_000) caps safely at MAX_AUDIO_TRACK_BUFFER_BYTES (1 MB)
         val capped = AudioTrackWrapper.computeBufferSizeBytes(
             safeMin = 20_000,
-            multiplier = 40,
+            multiplier = 64,
             sampleRateInHz = 48_000,
             bytesPerFrame = bytesPerFrame,
             minBufferDurationMs = 3200,
         )
         assertEquals(AudioTrackWrapper.MAX_AUDIO_TRACK_BUFFER_BYTES, capped)
-        assertEquals(768 * 1024, capped)
+        assertEquals(1024 * 1024, capped)
         assertTrue(capped % bytesPerFrame == 0)
     }
 

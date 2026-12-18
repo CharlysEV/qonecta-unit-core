@@ -10,6 +10,9 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
         if (!AirPlayPersistence.loadAutoStartOnBoot(context)) return
+        // Only the favourite projection looks for a phone on its own.
+        val settings = runCatching { com.andrerinas.openheadunit.utils.Settings(context) }.getOrNull()
+        if (settings != null && !com.andrerinas.openheadunit.aap.AutoSearchPolicy.mayAutoStartCarPlay(settings)) return
 
         val launch = Intent(context, LeapCarPlayActivity::class.java).apply {
             addFlags(

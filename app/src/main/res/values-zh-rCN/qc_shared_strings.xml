@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="qy_usb_detected">🔌 检测到 USB 数据线(%1$s)</string>
+    <string name="qy_usb_switch_msg">你在 Wi-Fi 连接或模式开启时用 USB 连接了手机。\n\n为避免干扰和卡顿,要关闭 Wi-Fi 连接并改用 USB 数据线吗?</string>
+    <string name="qy_usb_switch_btn">🔌 关闭 Wi-Fi 并使用 USB 数据线</string>
+    <string name="qz_stats_frame">(%1$s 毫秒/帧)</string>
+    <string name="qz_stats_wifi">Wi-Fi:缓冲 %1$s ms · 抖动 %2$s ms · %3$s · 跳过 %4$s/5秒</string>
+    <string name="qz_stats_phone_clock">手机时钟</string>
+    <string name="qz_stats_est_clock">估算时钟</string>
+    <string name="qz_stats_video_usb">视频:USB / 直连</string>
+    <string name="qz_stats_music">音乐:缓冲 %1$s · 中断 %2$s</string>
+    <string name="qz_stats_music_none">音乐:--</string>
+    <string name="qy_usb_keep_wifi">📡 继续使用 Wi-Fi</string>
+    <string name="qu_return_pill">← 返回 Qonecta</string>
+    <string name="qy_mic_no_perm">缺少 RECORD_AUDIO 权限</string>
+    <string name="qu_conn_card_title">📱 Qonecta Companion（手机应用）</string>
+    <string name="qu_conn_cs_title">📱 Qonecta Companion 桥接</string>
+    <string name="qu_conn_cs_connected">● 已连接 %1$s（%2$s）</string>
+    <string name="qu_conn_cs_phone_fallback">手机</string>
+    <string name="qu_conn_cs_pairing">🔑 等待手机配对…</string>
+    <string name="qu_conn_cs_listening">○ 等待 Qonecta Companion（Wi-Fi Direct / BT）· 已配对 %1$d 台</string>
+    <string name="qu_conn_pair_title">🔑 配对手机（PIN + 二维码）</string>
+    <string name="qu_conn_pair_sub_paired">已配对 %1$d 部手机 · 点按以添加另一部</string>
+    <string name="qu_conn_pair_sub_none">显示 6 位数字代码和二维码，用于配对 Qonecta Companion 应用</string>
+    <string name="qc_conn_cs_disabled_core">关闭（可选）。在 Core 中，手机可以看到车机并收集其日志用于支持；车辆实时数据（电池、行程）在 Unit+ Extended 中。</string>
+    <string name="qc_bt_perm_missing">Qonecta Unit 没有蓝牙权限</string>
+    <string name="qy_close">关闭</string>
+    <string name="qy_pair_bt_ready">🔵 蓝牙就绪</string>
+    <string name="qy_pair_bt_starting">🔵 蓝牙启动中…</string>
+    <string name="qy_pair_connected">✅ 已连接 %1$s(%2$s)</string>
+    <string name="qy_pair_help">在 Qonecta Companion(手机)→ 🔗 连接 中轻点“📷 扫描二维码”,或输入此 PIN(5 分钟内有效)。</string>
+    <string name="qy_pair_title">🔑 配对 Qonecta Companion</string>
+    <string name="qy_phone">手机</string>
+    <string name="qy_phone_cap">手机</string>
+    <string name="qy_car_bt_off">车机蓝牙已关闭</string>
+</resources>

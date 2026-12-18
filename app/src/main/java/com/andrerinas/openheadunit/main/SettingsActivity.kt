@@ -16,6 +16,24 @@ import com.andrerinas.openheadunit.utils.SystemUI
 class SettingsActivity : BaseActivity() {
 
     var keyListener: MainActivity.KeyListener? = null
+    private var companionBridgeAcquired = false
+
+    override fun onStart() {
+        super.onStart()
+        // Companion bridge: opt-in, opens nothing while the switch is off.
+        if (!companionBridgeAcquired) {
+            com.headqlink.unit.bridgehost.CompanionBridgeHost.acquire(this)
+            companionBridgeAcquired = true
+        }
+    }
+
+    override fun onStop() {
+        if (companionBridgeAcquired) {
+            com.headqlink.unit.bridgehost.CompanionBridgeHost.release()
+            companionBridgeAcquired = false
+        }
+        super.onStop()
+    }
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         if (keyListener?.onKeyEvent(event) == true) return true

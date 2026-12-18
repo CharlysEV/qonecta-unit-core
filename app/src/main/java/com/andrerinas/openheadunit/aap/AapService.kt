@@ -117,6 +117,7 @@ class AapService : Service(), UsbReceiver.Listener {
     // @Volatile: the handshake can now ask for a repair from Dispatchers.IO, so this is no
     // longer read only from Main.
     @Volatile private var wirelessServer: WirelessServer? = null
+    private var companionBridgeAcquired = false
     // Rebuild bookkeeping for WirelessServerRestartPolicy. The handshake asks about every 4s while a
     // phone keeps arriving, so without a bound a port that cannot bind becomes a rebuild loop.
     @Volatile private var lastWirelessRebuildAtMs = 0L
@@ -204,7 +205,21 @@ class AapService : Service(), UsbReceiver.Listener {
             }
             if (key == Settings.KEY_CONNECTION_MODES || key == "wifi-connection-mode" || key == "helper-connection-strategy" || key == "native-ap-transport") {
                 serviceScope.launch(Dispatchers.Main) {
-                    if (!isDestroying && wifiReadyTimeoutJob?.isActive != true) {
+                    if (!isDestroying && wifiReadyTimeoutJob?.isActive != true &&
+                        (activeWifiMode != -1 || AutoSearchPolicy.mayAutoStartAndroidAuto(App.provide(this@AapService).settings))
+                    ) {
+                        initWifiMode()
+                    }
+                }
+            }
+            // Android Auto just became the favourite (or the protocol used last): start looking
+            // for the phone now instead of waiting for the next start of the car.
+            if (key == Settings.KEY_HOME_STARTUP_SCREEN || key == "qu-last-home-protocol") {
+                serviceScope.launch(Dispatchers.Main) {
+                    if (!isDestroying && activeWifiMode == -1 && wifiReadyTimeoutJob?.isActive != true &&
+                        AutoSearchPolicy.mayAutoStartAndroidAuto(App.provide(this@AapService).settings)
+                    ) {
+                        AppLog.i("AapService: Android Auto is now the favourite projection - bringing up wireless.")
                         initWifiMode()
                     }
                 }
@@ -655,6 +670,7 @@ class AapService : Service(), UsbReceiver.Listener {
 
         val settings = App.provide(this).settings
 
+        // Core: opens by itself only with the "start on boot" switch on, never because of a favourite.
         if (settings.autoStartOnBoot) {
             AppLog.i("WakeDetect: launching UI (trigger=$trigger)")
             launchMainActivityOnBoot()
@@ -756,11 +772,8 @@ class AapService : Service(), UsbReceiver.Listener {
                 try {
                     startForeground(1, createNotification(), fgType)
                 } catch (_: Exception) {
-                    startForeground(
-                        1,
-                        createNotification(),
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
-                    )
+                    // Android 15+ refuses mediaPlayback for a service started at boot: keep connectedDevice.
+                    startForeground(1, createNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
                 }
             } else {
                 startForeground(1, createNotification())
@@ -795,6 +808,10 @@ class AapService : Service(), UsbReceiver.Listener {
 
         AppLog.init(settings, this)
         syncLogBackendState()
+        runCatching {
+            com.headqlink.unit.bridgehost.CompanionBridgeHost.acquire(this)
+            companionBridgeAcquired = true
+        }
 
         nativeAaHandshakeManager = NativeAaHandshakeManager(this, serviceScope)
         wifiDirectManager = WifiDirectManager(this)
@@ -858,6 +875,8 @@ class AapService : Service(), UsbReceiver.Listener {
         // machinery entirely rather than setting it up and being turned away at the end of it.
         if (applyBootLoopGuard()) {
             AppLog.w("AapService: Wireless bring-up paused by the boot-loop guard. USB and the rest of the app are unaffected.")
+        } else if (!AutoSearchPolicy.mayAutoStartAndroidAuto(App.provide(this).settings)) {
+            AppLog.i("AapService: favourite projection is CarPlay - not bringing up Android Auto wireless on its own (Connect still starts it).")
         } else {
             initWifiModeWithOptionalWait()
         }
@@ -981,6 +1000,8 @@ class AapService : Service(), UsbReceiver.Listener {
         AppLog.i("AapService: Starting GpsLocationService and NightModeManager since connection is established")
         startService(GpsLocationService.intent(this))
         nightModeManager?.start()
+        com.andrerinas.openheadunit.utils.StallProbe.start()
+        com.andrerinas.openheadunit.utils.RadioActivityProbe.start(this)
 
         serviceScope.launch { commManager.startHandshake() }
     }
@@ -1137,6 +1158,8 @@ class AapService : Service(), UsbReceiver.Listener {
         AppLog.i("AapService: Stopping GpsLocationService and NightModeManager since connection is disconnected")
         stopService(GpsLocationService.intent(this))
         nightModeManager?.stop()
+        com.andrerinas.openheadunit.utils.StallProbe.stop()
+        com.andrerinas.openheadunit.utils.RadioActivityProbe.stop()
 
         // Audio focus is owned and released by AapAudio.releaseAllFocus() on transport quit.
         App.provide(this).carKeysManager.unregisterReceivers()
@@ -1815,6 +1838,10 @@ class AapService : Service(), UsbReceiver.Listener {
         stopWirelessServer()
         wifiDirectManager?.close()
         nearbyManager?.stop()
+        if (companionBridgeAcquired) {
+            companionBridgeAcquired = false
+            runCatching { com.headqlink.unit.bridgehost.CompanionBridgeHost.release() }
+        }
         try {
             mediaSession?.let {
                 it.isActive = false
@@ -1826,6 +1853,8 @@ class AapService : Service(), UsbReceiver.Listener {
         mediaSession = null
         commManager.shutdownSession()
         nightModeManager?.stop()
+        com.andrerinas.openheadunit.utils.StallProbe.stop()
+        com.andrerinas.openheadunit.utils.RadioActivityProbe.stop()
         stopService(GpsLocationService.intent(this))
         try {
             unregisterReceiver(nightModeUpdateReceiver)
@@ -1880,11 +1909,8 @@ class AapService : Service(), UsbReceiver.Listener {
                 try {
                     startForeground(1, createNotification(), fgType)
                 } catch (_: Exception) {
-                    startForeground(
-                        1,
-                        createNotification(),
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
-                    )
+                    // Android 15+ refuses mediaPlayback for a service started at boot: keep connectedDevice.
+                    startForeground(1, createNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
                 }
             } else {
                 startForeground(1, createNotification())
@@ -2060,6 +2086,7 @@ class AapService : Service(), UsbReceiver.Listener {
                 val nativeAllowed = WirelessScopePolicy.effectiveMode(
                     settings.wifiConnectionMode, settings.connectionModes) == 3
                 if (nativeAllowed && !sessionUp &&
+                    AutoSearchPolicy.mayAutoStartAndroidAuto(settings) &&
                     nativeAaHandshakeManager?.isActive() != true &&
                     nativeAaHandshakeManager?.isAttemptInFlight() != true) {
                     AppLog.i("AapService: Bluetooth auto-start — Native AA handshake manager was stopped, re-arming.")

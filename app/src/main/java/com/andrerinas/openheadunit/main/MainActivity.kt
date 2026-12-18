@@ -712,13 +712,23 @@ class MainActivity : BaseActivity() {
     }
 
     private var suppressCarPlayAutoResumeOnce = false
+    private var companionBridgeAcquired = false
 
     override fun onStart() {
         super.onStart()
+        // Companion bridge: opt-in, opens nothing while the switch is off.
+        if (!companionBridgeAcquired) {
+            com.headqlink.unit.bridgehost.CompanionBridgeHost.acquire(this)
+            companionBridgeAcquired = true
+        }
     }
 
     override fun onStop() {
         suppressCarPlayAutoResumeOnce = false
+        if (companionBridgeAcquired) {
+            com.headqlink.unit.bridgehost.CompanionBridgeHost.release()
+            companionBridgeAcquired = false
+        }
         super.onStop()
         // Free media resources whenever the activity is backgrounded. Covers user
         // pressing Home, AapProjectionActivity coming to front (success), and

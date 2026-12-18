@@ -16,6 +16,8 @@ class LineChannel(
     private val onClose: () -> Unit = {},
 ) : Closeable {
 
+    private val bufferedInput: InputStream =
+        if (input is java.io.BufferedInputStream) input else java.io.BufferedInputStream(input, 8192)
     private val writeLock = Any()
 
     @Volatile
@@ -27,7 +29,7 @@ class LineChannel(
     fun readLine(): String? {
         val buf = ByteArrayOutputStream(256)
         while (true) {
-            val b = input.read()
+            val b = bufferedInput.read()
             if (b < 0) {
                 return if (buf.size() == 0) null else buf.toString("UTF-8")
             }
@@ -56,6 +58,7 @@ class LineChannel(
     override fun close() {
         if (isClosed) return
         isClosed = true
+        runCatching { bufferedInput.close() }
         runCatching { input.close() }
         runCatching { output.close() }
         runCatching { onClose() }

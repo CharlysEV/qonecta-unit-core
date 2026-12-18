@@ -52,9 +52,12 @@ internal class AapAudio(
     @Volatile
     private var holdingPlaybackFocus = false
     var onExternalAudioFocusLost: (() -> Unit)? = null
+    var onExternalAudioFocusRegained: (() -> Unit)? = null
     var onPlaybackAudioFocusAcquired: (() -> Unit)? = null
     @Volatile
     var externalFocusLossUntilMs = 0L
+    @Volatile
+    private var transientFocusLost = false
 
     @Volatile
     private var focusAcquiredAtMs = 0L
@@ -117,10 +120,27 @@ internal class AapAudio(
                 }
                 AppLog.i("AapAudio: unified system audio focus changed: $focusChange")
                 extraCallback?.onAudioFocusChange(focusChange)
-                if (focusChange == AudioManager.AUDIOFOCUS_LOSS ||
-                    focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
-                ) {
-                    onExternalFocusLoss("systemFocus($focusChange)")
+                when (focusChange) {
+                    AudioManager.AUDIOFOCUS_LOSS -> {
+                        onExternalFocusLoss("systemFocus($focusChange)")
+                    }
+                    AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                        onTransientLossFromCar(focusChange)
+                    }
+                    AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                        duckMedia()
+                    }
+                    AudioManager.AUDIOFOCUS_GAIN -> {
+                        softTransientDuck = false
+                        focusHandler.removeCallbacks(softDuckCheck)
+                        unduckMedia()
+                        if (transientFocusLost) {
+                            transientFocusLost = false
+                            externalFocusLossUntilMs = 0L
+                            AppLog.i("AapAudio: transient audio focus regained (AUDIOFOCUS_GAIN)")
+                            onExternalAudioFocusRegained?.invoke()
+                        }
+                    }
                 }
             }
 
@@ -176,8 +196,72 @@ internal class AapAudio(
         }
     }
 
+    fun clearTransientFocusLoss() {
+        transientFocusLost = false
+        externalFocusLossUntilMs = 0L
+    }
+
+    private val focusHandler = Handler(Looper.getMainLooper())
+    @Volatile private var softTransientDuck = false
+
+    private fun isInCall(): Boolean = runCatching {
+        audioManager.mode == AudioManager.MODE_IN_CALL ||
+            audioManager.mode == AudioManager.MODE_IN_COMMUNICATION ||
+            audioManager.mode == AudioManager.MODE_RINGTONE
+    }.getOrDefault(false)
+
+    private fun activePlaybackUsages(): List<Int> =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            runCatching { audioManager.activePlaybackConfigurations.map { it.audioAttributes.usage } }
+                .getOrDefault(emptyList())
+        } else {
+            emptyList()
+        }
+
+    /** After a soft duck, confirm what took the focus; a call or an assistant gets the music paused. */
+    private val softDuckCheck = Runnable {
+        if (!softTransientDuck) return@Runnable
+        val usages = activePlaybackUsages()
+        val inCall = isInCall()
+        AppLog.i("AapAudio: car took transient focus - mode=${audioManager.mode} activeUsages=$usages")
+        if (inCall || usages.any { requiresSilence(it) }) {
+            softTransientDuck = false
+            unduckMedia()
+            onTransientFocusLoss("systemFocus(-2) exclusive: inCall=$inCall usages=$usages")
+        }
+    }
+
+    /**
+     * The C10 takes transient focus for its own short prompts (about 10 s each on the measured car).
+     * Pausing the phone for each one silenced the music far longer than the prompt, then restarted
+     * it from a fresh cushion. Lower it instead, as cars do, and keep the pause for a call or a
+     * voice assistant - checked a moment later, once the competing player has started.
+     */
+    private fun onTransientLossFromCar(focusChange: Int) {
+        if (isInCall()) {
+            onTransientFocusLoss("systemFocus($focusChange) inCall")
+            return
+        }
+        AppLog.i("AapAudio: transient focus loss outside a call - ducking music instead of pausing the phone")
+        softTransientDuck = true
+        duckMedia()
+        focusHandler.removeCallbacks(softDuckCheck)
+        focusHandler.postDelayed(softDuckCheck, SOFT_DUCK_CHECK_DELAY_MS)
+    }
+
+    private fun onTransientFocusLoss(reason: String) {
+        AppLog.i("AapAudio: transient audio focus loss ($reason) - keeping listener for post-call regain")
+        transientFocusLost = true
+        externalFocusLossUntilMs = SystemClock.elapsedRealtime() + 3500L
+        synchronized(activeAudioChannels) { activeAudioChannels.remove(Channel.ID_AUD) }
+        holdingPlaybackFocus = false
+        runCatching { audioDecoder.stop(Channel.ID_AUD) }
+        onExternalAudioFocusLost?.invoke()
+    }
+
     fun onExternalFocusLoss(reason: String) {
         AppLog.i("AapAudio: yielding audio focus to external car audio/radio ($reason)")
+        transientFocusLost = false
         externalFocusLossUntilMs = SystemClock.elapsedRealtime() + 3500L
         synchronized(activeAudioChannels) { activeAudioChannels.clear() }
         holdingPlaybackFocus = false
@@ -284,6 +368,8 @@ internal class AapAudio(
         // The latch is a property of one connection, not of the head unit: re-arm it so a session
         // that reconnects with Bluetooth off gets the car-radio behaviour back.
         holdingPlaybackFocus = false
+        transientFocusLost = false
+        externalFocusLossUntilMs = 0L
         focusAcquiredAtMs = 0L
         selfDefeatingStops = 0
         selfDefeatingLatched = false
@@ -353,7 +439,7 @@ internal class AapAudio(
         if (staticAudioFocus || !enableAudioSink || !Channel.isAudio(channel)) return
 
         val wasEmpty = synchronized(activeAudioChannels) {
-            if (channel == Channel.ID_AUD && SystemClock.elapsedRealtime() < externalFocusLossUntilMs) {
+            if (channel == Channel.ID_AUD && (transientFocusLost || SystemClock.elapsedRealtime() < externalFocusLossUntilMs)) {
                 AppLog.i("AapAudio: suppressing playback focus re-grab during external car radio cooldown")
                 return
             }
@@ -441,7 +527,7 @@ internal class AapAudio(
     private fun decode(channel: Int, start: Int, buf: ByteArray, len: Int) {
         // Drop trailing phone media packets during external audio-focus cooldown so we never
         // recreate an AudioTrack without focus and bleed audio over the car's FM/DAB radio.
-        if (channel == Channel.ID_AUD && SystemClock.elapsedRealtime() < externalFocusLossUntilMs) {
+        if (channel == Channel.ID_AUD && (transientFocusLost || SystemClock.elapsedRealtime() < externalFocusLossUntilMs)) {
             return
         }
 
@@ -493,13 +579,24 @@ internal class AapAudio(
     }
 
     companion object {
+        private const val SOFT_DUCK_CHECK_DELAY_MS = 400L
+
+        /** Competing playback that needs the music stopped, not just lowered. */
+        internal fun requiresSilence(usage: Int): Boolean = usage == AudioAttributes.USAGE_VOICE_COMMUNICATION ||
+            usage == AudioAttributes.USAGE_VOICE_COMMUNICATION_SIGNALLING ||
+            usage == AudioAttributes.USAGE_NOTIFICATION_RINGTONE ||
+            usage == AudioAttributes.USAGE_ASSISTANT
+
         private const val AUDIO_BUFS_SIZE = 65536 * 4  // Up to 256 Kbytes
         private const val DUCK_VOLUME_FACTOR = 0.4f
         private const val UNDUCK_DELAY_MS = 1500L
-        internal const val WIRELESS_MEDIA_MIN_BUFFER_MS = 2400
-        internal const val WIRELESS_COEX_MEDIA_MIN_BUFFER_MS = 3200
-        internal const val WIRELESS_MEDIA_PREROLL_MS = 500
-        internal const val WIRELESS_COEX_MEDIA_PREROLL_MS = 700
+        // The pre-roll is capped at half the track buffer, so the buffer is twice the cushion.
+        internal const val WIRELESS_MEDIA_MIN_BUFFER_MS = 4000
+        internal const val WIRELESS_COEX_MEDIA_MIN_BUFFER_MS = 4800
+        // Measured on the C10: music started on a 256 ms cushion (0.6.31) and underran; with 1 s
+        // (0.6.33) it still underran on ~1.5 s whole-process stalls. 2 s rides those out.
+        internal const val WIRELESS_MEDIA_PREROLL_MS = 2000
+        internal const val WIRELESS_COEX_MEDIA_PREROLL_MS = 2400
         internal const val WIRELESS_MEDIA_MIN_QUEUE_CAPACITY = 240
 
         internal fun mediaMinBufferDurationMs(

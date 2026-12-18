@@ -49,6 +49,8 @@ object DiagnosticReport {
             HotspotNetworkProbe.report(context).forEach { appendLine(it) }
             appendLine("--- Audio routing & Bluetooth state snapshot (read-only) ---")
             audioAndBtSnapshot(context).forEach { appendLine(it) }
+            appendLine("--- Last app crashes (newest first) ---")
+            appendLine(CrashRecorder.read(context).ifBlank { "No crash recorded." })
             appendLine("--- Recent app logs (up to 6000 lines) ---")
             if (lines.isEmpty()) appendLine("No recent app logs available. Reproduce the issue and save a new report.")
             lines.forEach { appendLine(it) }

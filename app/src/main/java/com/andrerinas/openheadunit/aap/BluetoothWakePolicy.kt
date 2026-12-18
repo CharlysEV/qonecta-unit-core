@@ -169,4 +169,21 @@ object BluetoothWakePolicy {
      */
     fun shouldForget(reading: BondReading): Boolean =
         reading == BondReading.NOT_BONDED || reading == BondReading.MALFORMED
+
+    /** Apple's iAP2-over-Bluetooth service record, advertised by iPhones and iPads. */
+    val APPLE_IAP2_UUID: UUID = UUID.fromString("00000000-deca-fade-deca-deafdecacafe")
+
+    /**
+     * Whether a bonded device is an Apple device, which can never answer an Android Auto wake.
+     *
+     * Ticket #95: with no Auto Start device chosen, the fallback woke every paired device, and on
+     * an iPhone owner's C10 that meant cycling the iPhone's hands-free link every few seconds while
+     * CarPlay was meant to be running. The iAP2 record is the reliable sign; the name is a fallback
+     * for when the adapter has not cached the phone's service records yet.
+     */
+    fun isAppleDevice(name: String?, uuids: Collection<UUID>?): Boolean {
+        if (uuids?.contains(APPLE_IAP2_UUID) == true) return true
+        val n = name?.lowercase() ?: return false
+        return n.contains("iphone") || n.contains("ipad")
+    }
 }

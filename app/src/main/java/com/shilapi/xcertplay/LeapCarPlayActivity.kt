@@ -211,7 +211,10 @@ class LeapCarPlayActivity : ComponentActivity() {
         if (initialLaunch) {
             initialLaunch = false
             if (setupError == null && !CarPlayBackgroundSession.hasSession() &&
-                LeapCarPlayPreferences.autoConnect(this) && intent.getStringExtra("page") == null
+                LeapCarPlayPreferences.autoConnect(this) && intent.getStringExtra("page") == null &&
+                com.andrerinas.openheadunit.aap.AutoSearchPolicy.mayAutoStartCarPlay(
+                    com.andrerinas.openheadunit.App.provide(this).settings,
+                )
             ) {
                 handler.post { connect(AirPlayPersistence.loadWirelessEnabled(this)) }
             }

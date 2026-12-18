@@ -475,7 +475,9 @@ class CarPlayHostActivity : ComponentActivity() {
         }
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         initializeSessionLog()
-        darkMode = isDarkMode(resources.configuration.uiMode)
+        // The car's own night UI, not just this activity's: an app-theme override rewrites the latter.
+        darkMode = isDarkMode(resources.configuration.uiMode) ||
+            com.andrerinas.openheadunit.utils.CarSystemNight.isNight()
         advancedAudioChannelMappingSupported =
             resources.getBoolean(R.bool.config_advanced_audio_channel_mapping)
         airPlayIdentity = AirPlayPersistence.loadIdentity(this)
@@ -709,6 +711,14 @@ class CarPlayHostActivity : ComponentActivity() {
         if (hasFocus) applyFullscreenMode()
     }
 
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        // #106: the car's Home / settings keys leave no way back but the app list.
+        if (CarPlayBackgroundSession.hasSession()) {
+            com.headqlink.unit.files.CarReturnPillOverlay.showAfterLeaving(this, CarPlayHostActivity::class.java)
+        }
+    }
+
     override fun onStop() {
         // The controller, USB/iAP2 link, and VPN attachment intentionally outlive the UI.
         unregisterExternalDisplayListener()
@@ -717,7 +727,8 @@ class CarPlayHostActivity : ComponentActivity() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        val nextDarkMode = isDarkMode(newConfig.uiMode)
+        val nextDarkMode = isDarkMode(newConfig.uiMode) ||
+            com.andrerinas.openheadunit.utils.CarSystemNight.isNight()
         if (nextDarkMode != darkMode) {
             darkMode = nextDarkMode
             syncAirPlayDarkMode()
@@ -739,7 +750,13 @@ class CarPlayHostActivity : ComponentActivity() {
         clusterPresentation = null
         clusterDisplay = null
         clusterDisplaySize = null
-        clusterSurfaceBinding.set(null)
+        // When CarPlay keeps running in the background (minimised and relaunched), the cluster
+        // surface on Display 2 belongs to the shared session, which the next host re-adopts.
+        // Detaching it here froze the cluster: the new host's binding already held that same
+        // surface, so it never re-attached it.
+        val keepsBackgroundSession = CarPlayBackgroundSession.hasSession() &&
+            (CarPlayBackgroundSession.isOwner(this) || CarPlayBackgroundSession.isCurrentSink(sink))
+        if (!keepsBackgroundSession) clusterSurfaceBinding.set(null)
         currentSurface?.let { surface ->
             sink?.clearSurface(SCREEN_TYPE_MAIN, surface)
             surface.release()

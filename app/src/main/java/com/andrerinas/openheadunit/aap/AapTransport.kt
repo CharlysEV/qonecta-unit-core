@@ -153,6 +153,17 @@ class AapTransport(
         onAudioFocusStateChanged?.invoke(false)
     }
 
+    fun notifyExternalAudioFocusRegained() {
+        AppLog.i("AapTransport: notifying phone of audio focus regain (call/interruption ended)")
+        val response = Control.AudioFocusNotification.newBuilder()
+            .setFocusState(Control.AudioFocusNotification.AudioFocusStateType.STATE_GAIN)
+            .build()
+        runCatching {
+            send(AapMessage(Channel.ID_CTR, Control.ControlMsgType.MESSAGE_AUDIO_FOCUS_NOTIFICATION_VALUE, response))
+        }
+        onAudioFocusStateChanged?.invoke(true)
+    }
+
     fun yieldAudioFocusToExternalPlayer(reason: String) {
         aapAudio.onExternalFocusLoss(reason)
     }
@@ -460,6 +471,9 @@ class AapTransport(
             onExternalAudioFocusLost = {
                 notifyExternalAudioFocusLoss()
             }
+            onExternalAudioFocusRegained = {
+                notifyExternalAudioFocusRegained()
+            }
             onPlaybackAudioFocusAcquired = {
                 onAudioFocusStateChanged?.invoke(true)
             }
@@ -610,6 +624,8 @@ class AapTransport(
     internal fun startHandshake(connection: AccessoryConnection): Boolean {
         AppLog.i("Start Aap transport handshake for $connection")
         this.connection = connection
+        // Wi-Fi delivers frames in bursts; pace them out instead of skipping to the newest one.
+        videoDecoder.wirelessSmoothing = isWireless
         wasUserExit = false
         videoChannelSetupComplete = false
         // This object outlives a session and is re-armed for the next one, so a stamp left by the
@@ -897,6 +913,7 @@ class AapTransport(
     internal fun requestClusterFocus() {
         if (!settings.clusterMapEnabled) return
         clusterVideoSessionOpened = true
+        com.andrerinas.openheadunit.App.provide(context).clusterVideoDecoder.wirelessSmoothing = isWireless
         com.andrerinas.openheadunit.cluster.ClusterMapController.startForAndroidAuto(context)
 
         if (!mainVideoStreaming) {

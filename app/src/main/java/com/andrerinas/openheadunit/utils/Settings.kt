@@ -601,10 +601,10 @@ class Settings(private val context: Context) {
             )
         }
 
-    /** Opción independiente: puente Bluetooth con Qonecta Companion (viajes, tarifas, rutas y datos sin Wi-Fi). */
+    /** Qonecta Companion bridge (Core: car status and support reports). Off until the driver turns it on or pairs. */
     var btCompanionEnabled: Boolean
-        get() = false
-        set(_) { prefs.edit().putBoolean(KEY_CONN_BT_COMPANION, false).apply() }
+        get() = prefs.getBoolean(KEY_CONN_BT_COMPANION, false)
+        set(value) { prefs.edit().putBoolean(KEY_CONN_BT_COMPANION, value).apply() }
 
     /** Opción independiente: Wi-Fi Direct 5 GHz (Android Auto sin cables). Desmarcar apaga 5 GHz de verdad. */
     var wifi5gEnabled: Boolean

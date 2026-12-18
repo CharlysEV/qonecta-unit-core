@@ -118,6 +118,8 @@ class WifiP2pGroupManager(
             // Preferences disappear on reinstall, but the scoped namespace survives.
             val existing = requestGroupInfo(attempt, p2pChannel, REQUEST_POLL_NANOS, requireResponse = true)
             diagnostic("Wi-Fi P2P existingGroup=${existing != null}")
+            // Name of a leftover group the framework keeps reporting after refusing to remove it.
+            var staleGroupName: String? = null
             if (existing != null) {
                 val carPlayOwned = ownership.getString("owned_ssid", null)
                 val aaOwned = aaOwnership.getString("network_name", null)
@@ -136,9 +138,21 @@ class WifiP2pGroupManager(
                     if (reclaimingAaGroup) "Wi-Fi P2P reclaiming retained Android Auto group"
                     else "Wi-Fi P2P reclaiming retained owned group",
                 )
-                removeGroupBlocking(p2pChannel)
+                val removeFailure = removeRetainedGroup(attempt, p2pChannel)
                 val removalDeadline = minOf(deadlineNanos, deadlineAfter(REMOVE_GROUP_TIMEOUT_MILLIS))
-                while (requestGroupInfo(attempt, p2pChannel, REQUEST_POLL_NANOS, requireResponse = true) != null) {
+                while (true) {
+                    val remaining = requestGroupInfo(attempt, p2pChannel, REQUEST_POLL_NANOS, requireResponse = true)
+                        ?: break
+                    val iface = remaining.getInterface()
+                    val ifaceExists = !iface.isNullOrBlank() && networkInterface(iface) != null
+                    if (P2pStaleGroupPolicy.isStale(removeFailure, iface, ifaceExists)) {
+                        staleGroupName = remaining.networkName
+                        diagnostic(
+                            "Wi-Fi P2P retained group is stale (remove refused code=$removeFailure, " +
+                                "interface=${iface ?: "none"} missing); creating a new group over it",
+                        )
+                        break
+                    }
                     if (remainingNanos(removalDeadline) == 0L) throw IOException("Wi-Fi Direct reset did not finish")
                     synchronized(stateLock) { waitNanos(TimeUnit.MILLISECONDS.toNanos(100)) }
                 }
@@ -157,7 +171,8 @@ class WifiP2pGroupManager(
                     synchronized(stateLock) { waitNanos(TimeUnit.MILLISECONDS.toNanos(500)) }
                     ensureStartActive(attempt)
                     checkPrerequisites(readStation())
-                    if (requestGroupInfo(attempt, p2pChannel, REQUEST_POLL_NANOS, requireResponse = true) != null) {
+                    val observed = requestGroupInfo(attempt, p2pChannel, REQUEST_POLL_NANOS, requireResponse = true)
+                    if (observed != null && !(staleGroupName != null && observed.networkName == staleGroupName)) {
                         throw P2pResetRequiredException()
                     }
                 },
@@ -201,6 +216,7 @@ class WifiP2pGroupManager(
                 credentials = if (creation.mode == P2pCreationMode.SYSTEM_DEFAULT) null else credentials,
                 deadlineNanos = deadlineNanos,
                 timeoutMillis = timeoutMillis,
+                staleGroupName = staleGroupName,
             )
             if (!ownership.edit().putString("owned_ssid", group.ssid).commit()) {
                 throw IOException("Could not record Wi-Fi P2P group ownership")
@@ -343,6 +359,7 @@ class WifiP2pGroupManager(
         credentials: Credentials?,
         deadlineNanos: Long,
         timeoutMillis: Long,
+        staleGroupName: String? = null,
     ): WirelessHotspotInfo {
         var lastReason = "group information was not available"
         while (true) {
@@ -361,6 +378,12 @@ class WifiP2pGroupManager(
                 timeoutNanos = minOf(remainingNanos, REQUEST_POLL_NANOS),
             )
             if (group == null) continue
+            if (staleGroupName != null && group.networkName == staleGroupName) {
+                // The framework still reports the leftover group until ours replaces it.
+                lastReason = "the stale group was still reported"
+                Thread.sleep(100)
+                continue
+            }
             if (!group.isGroupOwner) {
                 throw IOException("Wi-Fi P2P device became a group client instead of owner")
             }
@@ -615,36 +638,86 @@ class WifiP2pGroupManager(
         failedThread?.quitSafely()
     }
 
-    private fun removeGroupBlocking(channel: WifiP2pManager.Channel) {
+    private fun removeGroupBlocking(channel: WifiP2pManager.Channel): Int? =
         removeGroup(channel, waitForCallback = true)
+
+    /**
+     * Removes a group left by an earlier session. BUSY can mean the framework is still finishing
+     * a connect or negotiation, so cancel that and try again a few times before giving up.
+     * Returns null on success, otherwise the last failure reason.
+     */
+    private fun removeRetainedGroup(attempt: StartAttempt, channel: WifiP2pManager.Channel): Int? {
+        var failure: Int? = null
+        for (round in 1..P2pStaleGroupPolicy.REMOVE_ATTEMPTS) {
+            ensureStartActive(attempt)
+            failure = removeGroupBlocking(channel) ?: return null
+            if (round == P2pStaleGroupPolicy.REMOVE_ATTEMPTS) break
+            if (failure == WifiP2pManager.BUSY) cancelConnectBlocking(channel)
+            synchronized(stateLock) { waitNanos(TimeUnit.MILLISECONDS.toNanos(300)) }
+        }
+        return failure
     }
 
-    private fun removeGroup(channel: WifiP2pManager.Channel, waitForCallback: Boolean) {
+    private fun cancelConnectBlocking(channel: WifiP2pManager.Channel) {
         val latch = CountDownLatch(1)
+        try {
+            p2pManager.cancelConnect(
+                channel,
+                object : WifiP2pManager.ActionListener {
+                    override fun onSuccess() {
+                        diagnostic("Wi-Fi P2P cancelConnect accepted")
+                        latch.countDown()
+                    }
+
+                    override fun onFailure(reason: Int) {
+                        diagnostic("Wi-Fi P2P cancelConnect rejected code=$reason reason=${failureReason(reason)}")
+                        latch.countDown()
+                    }
+                },
+            )
+        } catch (failure: RuntimeException) {
+            Log.w(TAG, "Wi-Fi P2P cancelConnect could not be issued", failure)
+            latch.countDown()
+        }
+        try {
+            latch.await(REMOVE_GROUP_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS)
+        } catch (interrupted: InterruptedException) {
+            Thread.currentThread().interrupt()
+        }
+    }
+
+    /** Returns null when the group was removed, otherwise the failure reason (-1 for no answer). */
+    private fun removeGroup(channel: WifiP2pManager.Channel, waitForCallback: Boolean): Int? {
+        val latch = CountDownLatch(1)
+        val outcome = AtomicReference<Int?>(NO_ANSWER)
         try {
             p2pManager.removeGroup(
                 channel,
                 object : WifiP2pManager.ActionListener {
                     override fun onSuccess() {
+                        outcome.set(null)
                         latch.countDown()
                     }
 
                     override fun onFailure(reason: Int) {
                         diagnostic("Wi-Fi P2P remove rejected code=$reason reason=${failureReason(reason)}")
+                        outcome.set(reason)
                         latch.countDown()
                     }
                 },
             )
         } catch (failure: RuntimeException) {
             Log.w(TAG, "Wi-Fi P2P removeGroup could not be issued", failure)
+            outcome.set(WifiP2pManager.ERROR)
             latch.countDown()
         }
-        if (!waitForCallback) return
+        if (!waitForCallback) return null
         try {
             latch.await(REMOVE_GROUP_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS)
         } catch (interrupted: InterruptedException) {
             Thread.currentThread().interrupt()
         }
+        return outcome.get()
     }
 
     private fun waitNanos(nanos: Long) {
@@ -700,6 +773,7 @@ class WifiP2pGroupManager(
         const val TAG = "xcertplay-usb"
         const val NANOS_PER_MILLISECOND = 1_000_000L
         const val REMOVE_GROUP_TIMEOUT_MILLIS = 2_000L
+        const val NO_ANSWER = -1
         val REQUEST_POLL_NANOS: Long = TimeUnit.MILLISECONDS.toNanos(500)
         const val TOKEN_ALPHABET =
             "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"

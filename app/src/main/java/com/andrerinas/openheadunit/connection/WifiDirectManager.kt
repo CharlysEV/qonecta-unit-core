@@ -1212,6 +1212,20 @@ class WifiDirectManager(private val context: Context) : WifiP2pManager.Connectio
                 startNativeAaQuietHost()
                 return@post
             }
+            // [BUG_FIX] After stop() (e.g. the user exiting AA) the manager is no longer requested, so
+            // supersededByStop() below abandoned every refresh: a phone reconnecting over the still-running
+            // RFCOMM handshake got "no WiFi credentials" forever, until a radio toggle restarted P2P.
+            // A refresh means a phone is asking for AA now, so bring the host back up, unless CarPlay
+            // holds the P2P radio after a handoff.
+            if (!sessionOwnership.requested) {
+                if (com.shilapi.xcertplay.CarPlayBackgroundSession.hasSession()) {
+                    AppLog.i("WifiDirectManager: credential refresh while stopped, CarPlay owns P2P radio; not restarting.")
+                } else {
+                    AppLog.i("WifiDirectManager: credential refresh while stopped; restarting Native AA quiet host.")
+                    startNativeAaQuietHost()
+                }
+                return@post
+            }
             if (supersededByStop(gen, "credential refresh")) return@post
             if (!hasP2pPermission()) {
                 AppLog.w("WifiDirectManager: Missing location/nearby Wi-Fi permission during credential refresh.")

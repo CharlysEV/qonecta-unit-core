@@ -24,6 +24,16 @@ class NightModeManager(
     private val onUpdate: (Boolean) -> Unit
 ) : SensorEventListener {
 
+    companion object {
+        /**
+         * Day/night that Android Auto is showing right now, or `null` while no session is running.
+         * The Extended panel's Automatic theme follows it so both always match.
+         */
+        @Volatile
+        var lastAndroidAutoNight: Boolean? = null
+            private set
+    }
+
     private val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
     private val lightSensor = sensorManager.getDefaultSensor(Sensor.TYPE_LIGHT)
     private var nightModeCalculator = NightMode(settings, false)
@@ -45,6 +55,7 @@ class NightModeManager(
         pendingValue?.let { newValue ->
             if (lastEmittedValue != newValue) {
                 lastEmittedValue = newValue
+                lastAndroidAutoNight = newValue
                 onUpdate(newValue)
             }
         }
@@ -84,6 +95,8 @@ class NightModeManager(
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_TIME_TICK)
             addAction(LocationUpdateIntent.action)
+            // The car switching its UI between day and night.
+            addAction(Intent.ACTION_CONFIGURATION_CHANGED)
         }
         
         ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
@@ -112,6 +125,7 @@ class NightModeManager(
             isCarSignalObserverRegistered = false
         }
         handler.removeCallbacks(debounceRunnable)
+        lastAndroidAutoNight = null
     }
 
     fun resendCurrentState() {
@@ -242,6 +256,13 @@ class NightModeManager(
             else -> {
                 // Ensure calculator has latest settings reference/values
                 isNight = nightModeCalculator.current
+                // AUTO also follows the car: when its system UI goes dark (garage, tunnel,
+                // headlights) Android Auto goes dark with it. Sunset stays the fallback.
+                if (settings.nightMode == Settings.NightMode.AUTO) {
+                    val carNight = CarSystemNight.isNight()
+                    if (carNight && !isNight) AppLog.d("NightModeManager: AUTO follows the car's night UI")
+                    isNight = isNight || carNight
+                }
             }
         }
 
@@ -257,6 +278,7 @@ class NightModeManager(
             handler.removeCallbacks(debounceRunnable) // Cancel any pending debounce
             if (lastEmittedValue != isNight) {
                 lastEmittedValue = isNight
+                lastAndroidAutoNight = isNight
                 onUpdate(isNight)
             }
         }

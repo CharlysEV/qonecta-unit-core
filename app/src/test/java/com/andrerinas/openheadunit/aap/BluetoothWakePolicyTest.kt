@@ -189,4 +189,23 @@ class BluetoothWakePolicyTest {
         assertFalse(BluetoothWakePolicy.shouldIgnoreHandsFreeDrop(nowElapsedMs = 16_000L, cycleGraceUntilElapsedMs = 16_000L))
         assertFalse(BluetoothWakePolicy.shouldIgnoreHandsFreeDrop(nowElapsedMs = 16_500L, cycleGraceUntilElapsedMs = 16_000L))
     }
+
+    // --- Apple devices are never woken for Android Auto (#95) ---
+
+    @Test
+    fun `an iPhone is recognised by its iAP2 record even with a custom name`() {
+        assertTrue(BluetoothWakePolicy.isAppleDevice("Coche de Adria", listOf(BluetoothWakePolicy.APPLE_IAP2_UUID)))
+    }
+
+    @Test
+    fun `an iPhone is recognised by name before its records are cached`() {
+        assertTrue(BluetoothWakePolicy.isAppleDevice("iPhone de Adria", null))
+        assertTrue(BluetoothWakePolicy.isAppleDevice("IPAD", emptyList()))
+    }
+
+    @Test
+    fun `an Android phone is still woken`() {
+        assertFalse(BluetoothWakePolicy.isAppleDevice("Pixel 7a", listOf(BluetoothWakePolicy.HFP_AG_UUID)))
+        assertFalse(BluetoothWakePolicy.isAppleDevice(null, null))
+    }
 }

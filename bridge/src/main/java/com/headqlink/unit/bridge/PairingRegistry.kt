@@ -19,7 +19,8 @@ interface BridgeAuthenticator {
 
 /**
  * Emparejamiento del lado del coche: un código de 6 cifras de un solo uso que caduca a los 5 minutos y, a cambio,
- * un token aleatorio que el móvil guarda para conectarse solo las próximas veces.
+ * un token aleatorio que el móvil guarda para conectarse solo las próximas veces. Tras
+ * [BridgeConstants.PAIR_CODE_MAX_FAILURES] códigos erróneos el emparejamiento se anula y hay que empezarlo otra vez.
  */
 class PairingRegistry(
     private val store: TokenStore,
@@ -29,6 +30,7 @@ class PairingRegistry(
 
     private var code: String? = null
     private var codeExpiresAt: Long = 0L
+    private var failedAttempts = 0
 
     @Synchronized
     fun startPairing(): String {
@@ -36,6 +38,7 @@ class PairingRegistry(
         val c = n.toString().padStart(BridgeConstants.PAIR_CODE_LENGTH, '0')
         code = c
         codeExpiresAt = clock() + BridgeConstants.PAIR_CODE_VALIDITY_MS
+        failedAttempts = 0
         return c
     }
 
@@ -43,6 +46,7 @@ class PairingRegistry(
     fun cancelPairing() {
         code = null
         codeExpiresAt = 0L
+        failedAttempts = 0
     }
 
     @Synchronized
@@ -58,7 +62,10 @@ class PairingRegistry(
             cancelPairing()
             return null
         }
-        if (!constantTimeEquals(expected, code.trim())) return null
+        if (!constantTimeEquals(expected, code.trim())) {
+            if (++failedAttempts >= BridgeConstants.PAIR_CODE_MAX_FAILURES) cancelPairing()
+            return null
+        }
         cancelPairing()
         val token = newToken()
         val tokens = store.loadTokens().toMutableMap()

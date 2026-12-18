@@ -871,18 +871,15 @@ class AapProjectionActivity : SurfaceActivity(), IProjectionView.Callbacks, Vide
                 AapService.usbSwitchPrompt.collect { prompt ->
                     if (prompt == null) return@collect
                     androidx.appcompat.app.AlertDialog.Builder(this@AapProjectionActivity)
-                        .setTitle("🔌 Cable USB detectado (${prompt.deviceName})")
-                        .setMessage(
-                            "Has conectado el móvil por cable USB mientras hay una conexión o modo Wi-Fi activo.\n\n" +
-                                "Para usar la conexión por cable sin interferencias ni saltos, ¿quieres cerrar la conexión Wi-Fi y cambiar a conexión por Cable USB?"
-                        )
-                        .setPositiveButton("🔌 Cerrar Wi-Fi y usar Cable USB") { _, _ ->
+                        .setTitle(getString(R.string.qy_usb_detected, prompt.deviceName))
+                        .setMessage(getString(R.string.qy_usb_switch_msg))
+                        .setPositiveButton(getString(R.string.qy_usb_switch_btn)) { _, _ ->
                             AapService.usbSwitchPrompt.value = null
                             startService(Intent(this@AapProjectionActivity, AapService::class.java).apply {
                                 action = AapService.ACTION_SWITCH_TO_USB
                             })
                         }
-                        .setNegativeButton("📡 Seguir por Wi-Fi") { _, _ ->
+                        .setNegativeButton(getString(R.string.qy_usb_keep_wifi)) { _, _ ->
                             AapService.usbSwitchPrompt.value = null
                         }
                         .setOnCancelListener {
@@ -1532,6 +1529,10 @@ class AapProjectionActivity : SurfaceActivity(), IProjectionView.Callbacks, Vide
 
         // For now, we only enter via dialog as requested.
         super.onUserLeaveHint()
+        // #106: the car's Home / settings keys leave no way back but the app list.
+        if (commManager.isConnected && !isInPictureInPictureMode) {
+            com.headqlink.unit.files.CarReturnPillOverlay.showAfterLeaving(this, AapProjectionActivity::class.java)
+        }
     }
 
     private val commManager get() = App.provide(this).commManager
@@ -2066,7 +2067,30 @@ class AapProjectionActivity : SurfaceActivity(), IProjectionView.Callbacks, Vide
             ?: metrics.loadAverage?.let { String.format(java.util.Locale.US, "%.2f load", it) }
             ?: "--"
         val tempText = metrics.temperatureC?.let { "${it}C" } ?: "--"
-        return "FPS: $fpsText\nCPU: app $appCpuText / sys $totalCpuText\nTemp: $tempText\nFrame: $frameAgeText"
+        val frameMsText = fpsSnapshot?.takeIf { it > 0 }?.let { getString(R.string.qz_stats_frame, (1000 / it).toString()) } ?: ""
+        val videoLine = if (videoDecoder.wirelessSmoothing) {
+            getString(
+                R.string.qz_stats_wifi,
+                videoDecoder.wirelessDelayMs.toString(),
+                videoDecoder.wirelessJitterMs.toString(),
+                getString(if (videoDecoder.wirelessUsesPhoneClock) R.string.qz_stats_phone_clock else R.string.qz_stats_est_clock),
+                videoDecoder.lastWindowSkipped.toString(),
+            )
+        } else {
+            getString(R.string.qz_stats_video_usb)
+        }
+        val media = runCatching {
+            com.andrerinas.openheadunit.App.provide(this).audioDecoder
+                .getTrack(com.andrerinas.openheadunit.aap.protocol.Channel.ID_AUD)
+        }.getOrNull()
+        val audioLine = if (media != null) {
+            val buffered = media.bufferedMs()
+            getString(R.string.qz_stats_music, if (buffered >= 0) "$buffered ms" else "--", media.underrunsNow().toString())
+        } else {
+            getString(R.string.qz_stats_music_none)
+        }
+        return "FPS: $fpsText$frameMsText\n$videoLine\n$audioLine\n" +
+            "CPU: app $appCpuText / sys $totalCpuText\nTemp: $tempText\nFrame: $frameAgeText"
     }
 
     private class PerformanceSampler {

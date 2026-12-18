@@ -974,6 +974,47 @@ class QonectaSettingsFragment : Fragment() {
                 flashSaved()
             }
         }
+
+        // Qonecta Companion (limited in Core: car status + support reports). Off by default.
+        addCard(root, getString(R.string.qu_conn_card_title)) { card ->
+            val compSt = com.headqlink.unit.bridgehost.CompanionBridgeHost.status.value
+            val compSub = when (compSt.phase) {
+                com.headqlink.unit.bridgehost.CompanionBridgeHost.Phase.CONNECTED ->
+                    getString(R.string.qu_conn_cs_connected, compSt.deviceName.ifBlank { getString(R.string.qu_conn_cs_phone_fallback) }, compSt.transport)
+                com.headqlink.unit.bridgehost.CompanionBridgeHost.Phase.PAIRING ->
+                    getString(R.string.qu_conn_cs_pairing)
+                com.headqlink.unit.bridgehost.CompanionBridgeHost.Phase.LISTENING ->
+                    getString(R.string.qu_conn_cs_listening, compSt.pairedCount)
+                com.headqlink.unit.bridgehost.CompanionBridgeHost.Phase.DISABLED ->
+                    getString(R.string.qc_conn_cs_disabled_core)
+            }
+            addSwitchRow(
+                card,
+                title = getString(R.string.qu_conn_cs_title),
+                subtitle = compSub,
+                checked = settings.btCompanionEnabled,
+            ) { next ->
+                settings.btCompanionEnabled = next
+                com.headqlink.unit.bridgehost.CompanionBridgeHost.onSettingChanged(requireContext())
+                flashSaved()
+                renderActiveTab(preserveScroll = true)
+            }
+            addDivider(card)
+            addActionRow(
+                card,
+                title = getString(R.string.qu_conn_pair_title),
+                subtitle = if (compSt.pairedCount > 0) {
+                    getString(R.string.qu_conn_pair_sub_paired, compSt.pairedCount)
+                } else {
+                    getString(R.string.qu_conn_pair_sub_none)
+                },
+                valueText = "PIN / QR",
+            ) {
+                com.headqlink.unit.bridgehost.CompanionPairingDialog.show(requireContext()) {
+                    if (isAdded) renderActiveTab(preserveScroll = true)
+                }
+            }
+        }
     }
 
     // -------------------------------------------------------------------------

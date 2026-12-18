@@ -43,7 +43,9 @@ class AudioTrackWrapper(
     companion object {
         private const val AUDIO_BUFFER_POOL_LIMIT = 16
         private const val MIN_POOLED_AUDIO_BUFFER_SIZE = 4096
-        internal const val MAX_AUDIO_TRACK_BUFFER_BYTES = 768 * 1024
+        /** One AAC-LC frame carries 1024 samples per channel. */
+        private const val AAC_FRAME_SAMPLES = 1024L
+        internal const val MAX_AUDIO_TRACK_BUFFER_BYTES = 1024 * 1024 // 5.4 s at 48 kHz stereo: room for the 4.8 s Wi-Fi coexistence floor
 
         internal fun computeBufferSizeBytes(
             safeMin: Int,
@@ -69,6 +71,17 @@ class AudioTrackWrapper(
                 .coerceAtMost(maxAligned)
                 .coerceAtLeast(frameSize)
         }
+
+        /** A pre-roll at least this long is a Wi-Fi media cushion, not a short clip. */
+        internal const val LONG_PREROLL_MS = 800
+
+        /**
+         * How long playback may wait for its pre-roll. A short clip starts almost at once; a Wi-Fi
+         * media cushion waits up to twice its length, because starting it half-filled is exactly
+         * what lets the next radio stall be heard.
+         */
+        internal fun preRollPatienceMs(preRollDurationMs: Int): Long =
+            if (preRollDurationMs >= LONG_PREROLL_MS) preRollDurationMs * 2L else preRollDurationMs + 150L
 
         internal fun computePreRollBytes(
             bufferSizeBytes: Int,
@@ -106,6 +119,41 @@ class AudioTrackWrapper(
 
     @Volatile
     private var currentGain: Float = gain
+
+    private val statsSampleRate = sampleRateInHz
+
+    /** Audio written to the track and not yet played, for the on-screen meter; -1 when unknown. */
+    fun bufferedMs(): Int {
+        val track = audioTrack ?: return -1
+        if (mixer != null || statsSampleRate <= 0) return -1
+        val played = runCatching { track.playbackHeadPosition.toLong() and 0xFFFFFFFFL }.getOrDefault(-1L)
+        if (played < 0L) return -1
+        return ((framesWritten - played).coerceAtLeast(0L) * 1000L / statsSampleRate).toInt()
+    }
+
+    /**
+     * Audio already received from the phone and not yet heard: chunks still queued plus what the
+     * track (or the shared mixer) holds. This is how far the sound lags behind the position the
+     * phone reports, so the karaoke subtracts it. -1 when unknown.
+     */
+    fun pendingPlaybackMs(): Int {
+        if (statsSampleRate <= 0) return -1
+        val held = if (mixer != null) mixer.channelBufferedMs(channelId) else bufferedMs()
+        if (held < 0) return -1
+        var queuedFrames = 0L
+        for (chunk in dataQueue) {
+            queuedFrames += if (isAac) AAC_FRAME_SAMPLES else (chunk.size / bytesPerFrame).toLong()
+        }
+        return (held + queuedFrames * 1000L / statsSampleRate).toInt()
+    }
+
+    /** Underruns of this track since it started, for the on-screen meter. */
+    fun underrunsNow(): Int =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            runCatching { audioTrack?.underrunCount ?: 0 }.getOrDefault(0)
+        } else {
+            0
+        }
 
     fun setVolume(gain: Float) {
         currentGain = gain
@@ -309,7 +357,7 @@ class AudioTrackWrapper(
                             if (preRollStartMs == 0L) preRollStartMs = now
                             preRolledBytes += result
                             val elapsed = now - preRollStartMs
-                            if (preRolledBytes >= preRollTargetBytes || elapsed >= (preRollDurationMs + 150L)) {
+                            if (preRolledBytes >= preRollTargetBytes || elapsed >= preRollPatienceMs(preRollDurationMs)) {
                                 track.play()
                                 trackStarted = true
                                 AppLog.i("AudioTrackWrapper[ch=$channelId]: pre-roll complete (${preRolledBytes}B / ${preRollTargetBytes}B in ${elapsed}ms) -> play()")
@@ -358,7 +406,11 @@ class AudioTrackWrapper(
                     }
                 } else if (!trackStarted) {
                     synchronized(preRollLock) {
-                        if (!trackStarted && preRolledBytes > 0) {
+                        // A Wi-Fi media cushion is not flushed by a 200 ms lull - that lull is the stall
+                        // it is there to absorb - only once its patience has run out.
+                        val patient = preRollDurationMs >= LONG_PREROLL_MS &&
+                            SystemClock.elapsedRealtime() - preRollStartMs < preRollPatienceMs(preRollDurationMs)
+                        if (!trackStarted && preRolledBytes > 0 && !patient) {
                             audioTrack?.play()
                             trackStarted = true
                             AppLog.i("AudioTrackWrapper[ch=$channelId]: short-clip pre-roll timeout flush (${preRolledBytes}B) -> play()")

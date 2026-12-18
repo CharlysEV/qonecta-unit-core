@@ -401,7 +401,7 @@ internal class AapControlService(
             // Sync MediaSession
             val isGain = mappedState == Control.AudioFocusNotification.AudioFocusStateType.STATE_GAIN
             if (isGain) {
-                aapAudio.externalFocusLossUntilMs = 0L
+                aapAudio.clearTransientFocusLoss()
             }
             aapTransport.onAudioFocusStateChanged?.invoke(isGain)
         }

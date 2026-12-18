@@ -38,6 +38,7 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        com.andrerinas.openheadunit.utils.CrashRecorder.install(this)
 
         AppCompatDelegate.setCompatVectorFromResourcesEnabled(true)
 
@@ -84,13 +85,20 @@ class App : Application() {
 
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityCreated(activity: android.app.Activity, savedInstanceState: android.os.Bundle?) {}
-            override fun onActivityStarted(activity: android.app.Activity) { topActivityRef = java.lang.ref.WeakReference(activity) }
+            override fun onActivityStarted(activity: android.app.Activity) {
+                topActivityRef = java.lang.ref.WeakReference(activity)
+                if (isOnMainDisplay(activity)) mainDisplayStarted.add(System.identityHashCode(activity))
+            }
             override fun onActivityResumed(activity: android.app.Activity) {
                 topActivityRef = java.lang.ref.WeakReference(activity)
-                com.headqlink.unit.files.CarReturnPillOverlay.dismiss()
+                // The cluster map on the instrument display is not the driver coming back.
+                if (isOnMainDisplay(activity)) com.headqlink.unit.files.CarReturnPillOverlay.dismiss()
             }
             override fun onActivityPaused(activity: android.app.Activity) {}
-            override fun onActivityStopped(activity: android.app.Activity) { if (topActivityRef?.get() === activity) topActivityRef = null }
+            override fun onActivityStopped(activity: android.app.Activity) {
+                mainDisplayStarted.remove(System.identityHashCode(activity))
+                if (topActivityRef?.get() === activity) topActivityRef = null
+            }
             override fun onActivitySaveInstanceState(activity: android.app.Activity, outState: android.os.Bundle) {}
             override fun onActivityDestroyed(activity: android.app.Activity) { if (topActivityRef?.get() === activity) topActivityRef = null }
         })
@@ -117,6 +125,22 @@ class App : Application() {
 
         val topActivity: android.app.Activity?
             get() = topActivityRef?.get()?.takeIf { !it.isFinishing && !it.isDestroyed }
+
+        /** Qonecta screens currently started on the car's main display (the cluster map is not one). */
+        private val mainDisplayStarted = java.util.Collections.synchronizedSet(HashSet<Int>())
+
+        /** Whether the driver is looking at a Qonecta screen on the main display. */
+        val hasMainDisplayScreen: Boolean get() = mainDisplayStarted.isNotEmpty()
+
+        fun isOnMainDisplay(activity: android.app.Activity): Boolean = runCatching {
+            val id = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                activity.display?.displayId
+            } else {
+                @Suppress("DEPRECATION")
+                activity.windowManager.defaultDisplay.displayId
+            }
+            id == null || id == android.view.Display.DEFAULT_DISPLAY
+        }.getOrDefault(true)
 
         @Volatile
         var instance: App? = null

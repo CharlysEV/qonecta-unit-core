@@ -42,4 +42,20 @@ object MapsRoute {
         }
         return Built(uri, waypoints, target, reachesDestination = target == dest)
     }
+
+    /**
+     * Construye un enlace directo para Waze (`https://waze.com/ul?ll=...&navigate=yes`).
+     * Waze solo acepta un destino por enlace: si hay paradas pendientes, navega primero a la
+     * primera parada válida (`reachesDestination = false`) y cuando el usuario quiera seguir,
+     * envía el tramo final.
+     */
+    fun buildWaze(dest: NavPoint, via: List<NavPoint> = emptyList()): Built {
+        require(dest.isValid) { "Destino no válido: $dest" }
+        val validVia = via.filter { it.isValid }
+        val hasStop = validVia.isNotEmpty()
+        val target = if (hasStop) validVia.first() else dest
+        val waypoints = if (hasStop) listOf(target) else emptyList()
+        val uri = String.format(Locale.US, "https://waze.com/ul?ll=%.6f,%.6f&navigate=yes", target.lat, target.lon)
+        return Built(uri, waypoints, target, reachesDestination = !hasStop)
+    }
 }

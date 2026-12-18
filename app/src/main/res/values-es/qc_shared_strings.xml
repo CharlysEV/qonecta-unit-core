@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="qy_usb_detected">🔌 Cable USB detectado (%1$s)</string>
+    <string name="qy_usb_switch_msg">Has conectado el móvil por cable USB mientras hay una conexión o modo Wi-Fi activo.\n\nPara usar la conexión por cable sin interferencias ni saltos, ¿quieres cerrar la conexión Wi-Fi y cambiar a conexión por cable USB?</string>
+    <string name="qy_usb_switch_btn">🔌 Cerrar Wi-Fi y usar cable USB</string>
+    <string name="qz_stats_frame"> (%1$s ms/cuadro)</string>
+    <string name="qz_stats_wifi">Wi-Fi: colchón %1$s ms · jitter %2$s ms · %3$s · saltados %4$s/5s</string>
+    <string name="qz_stats_phone_clock">reloj móvil</string>
+    <string name="qz_stats_est_clock">reloj estimado</string>
+    <string name="qz_stats_video_usb">Vídeo: USB / directo</string>
+    <string name="qz_stats_music">Música: reserva %1$s · cortes %2$s</string>
+    <string name="qz_stats_music_none">Música: --</string>
+    <string name="qy_usb_keep_wifi">📡 Seguir por Wi-Fi</string>
+    <string name="qu_return_pill">← Volver a Qonecta</string>
+    <string name="qy_mic_no_perm">Falta el permiso RECORD_AUDIO</string>
+    <string name="qu_conn_card_title">📱 Qonecta Companion (app móvil)</string>
+    <string name="qu_conn_cs_title">📱 Puente Qonecta Companion</string>
+    <string name="qu_conn_cs_connected">● Conectado con %1$s (%2$s)</string>
+    <string name="qu_conn_cs_phone_fallback">móvil</string>
+    <string name="qu_conn_cs_pairing">🔑 Esperando emparejamiento desde el móvil…</string>
+    <string name="qu_conn_cs_listening">○ Esperando Qonecta Companion (Wi-Fi Direct / BT) · %1$d emparejado(s)</string>
+    <string name="qu_conn_pair_title">🔑 Emparejar móvil (PIN + QR)</string>
+    <string name="qu_conn_pair_sub_paired">%1$d teléfono(s) vinculado(s) · Pulsa para añadir otro móvil</string>
+    <string name="qu_conn_pair_sub_none">Muestra un código de 6 dígitos y QR para vincular la app Qonecta Companion</string>
+    <string name="qc_conn_cs_disabled_core">Apagado (opcional). En Core el móvil ve el coche y puede recoger sus registros para soporte; los datos en vivo del coche (batería, viajes) están en Unit+ Extended.</string>
+    <string name="qc_bt_perm_missing">Qonecta Unit no tiene permiso de Bluetooth</string>
+    <string name="qy_close">Cerrar</string>
+    <string name="qy_pair_bt_ready">🔵 BT listo</string>
+    <string name="qy_pair_bt_starting">🔵 BT iniciando…</string>
+    <string name="qy_pair_connected">✅ Conectado con %1$s (%2$s)</string>
+    <string name="qy_pair_help">En Qonecta Companion (móvil) → 🔗 Conexión pulsa «📷 Escanear QR» o escribe este PIN (válido 5 min).</string>
+    <string name="qy_pair_title">🔑 Emparejar Qonecta Companion</string>
+    <string name="qy_phone">móvil</string>
+    <string name="qy_phone_cap">Móvil</string>
+    <string name="qy_car_bt_off">Bluetooth del coche apagado</string>
+</resources>

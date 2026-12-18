@@ -42,6 +42,20 @@ internal class AapVideo(
      */
     private var messageBuffer = ByteBuffer.allocate(INITIAL_BUFFER_BYTES)
     private var legacyAssembledBuffer: ByteArray? = null
+
+    /** Phone timestamp of the frame being assembled from fragments (from its first fragment). */
+    private var assemblySourceUs = 0L
+
+    /**
+     * A media message whose payload starts at offset 10 carries the phone's timestamp, big-endian
+     * microseconds, in bytes 2..9 (after the two-byte message type). 0 when absent.
+     */
+    private fun sourceTimestampUs(buf: ByteArray, payloadOffset: Int, len: Int): Long {
+        if (payloadOffset != VideoFragmentAssembler.OFFSET_TIMESTAMP_INDICATION || len < 10) return 0L
+        var ts = 0L
+        for (i in 2 until 10) ts = (ts shl 8) or (buf[i].toLong() and 0xFF)
+        return if (ts > 0L) ts else 0L
+    }
     private var lastKeyframeRequestMs = 0L
     private var lastAnomalyReportMs = 0L
 
@@ -253,12 +267,17 @@ internal class AapVideo(
         return when (val action = decision.action) {
             is VideoFragmentAssembler.Action.DecodeWhole -> {
                 messageBuffer.clear()
-                videoDecoder.decode(buf, action.payloadOffset, len - action.payloadOffset, forceSoftware ?: settings.forceSoftwareDecoding, codecName ?: settings.videoCodec)
+                videoDecoder.decode(
+                    buf, action.payloadOffset, len - action.payloadOffset,
+                    forceSoftware ?: settings.forceSoftwareDecoding, codecName ?: settings.videoCodec,
+                    sourceTimestampUs(buf, action.payloadOffset, len),
+                )
                 true
             }
 
             is VideoFragmentAssembler.Action.BeginAssembly -> {
                 messageBuffer.clear()
+                assemblySourceUs = sourceTimestampUs(buf, action.payloadOffset, len)
                 val bytes = len - action.payloadOffset
                 if (ensureCapacity(bytes)) {
                     messageBuffer.put(buf, action.payloadOffset, bytes)
@@ -306,10 +325,11 @@ internal class AapVideo(
                         legacyAssembledBuffer = ByteArray(assembledSize + 1024)
                     }
                     messageBuffer.get(legacyAssembledBuffer!!, 0, assembledSize)
-                    videoDecoder.decode(legacyAssembledBuffer!!, 0, assembledSize, forceSoftware ?: settings.forceSoftwareDecoding, codecName ?: settings.videoCodec)
+                    videoDecoder.decode(legacyAssembledBuffer!!, 0, assembledSize, forceSoftware ?: settings.forceSoftwareDecoding, codecName ?: settings.videoCodec, assemblySourceUs)
                 } else {
-                    videoDecoder.decode(messageBuffer.array(), 0, assembledSize, forceSoftware ?: settings.forceSoftwareDecoding, codecName ?: settings.videoCodec)
+                    videoDecoder.decode(messageBuffer.array(), 0, assembledSize, forceSoftware ?: settings.forceSoftwareDecoding, codecName ?: settings.videoCodec, assemblySourceUs)
                 }
+                assemblySourceUs = 0L
 
                 messageBuffer.clear()
                 true

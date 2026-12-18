@@ -233,6 +233,16 @@ class AudioMixer(
     }
 
     /**
+     * Audio of [channel] waiting to be heard: its ring buffer plus the mixer's own track buffer.
+     * -1 when the channel is not registered.
+     */
+    fun channelBufferedMs(channel: Int): Int {
+        val buffer = channelBuffers[channel] ?: return -1
+        val ringMs = buffer.size().toLong() * 1000L / (OUTPUT_SAMPLE_RATE * OUTPUT_CHANNELS)
+        return (ringMs + MIX_INTERVAL_MS * BUFFER_MULTIPLIER).toInt()
+    }
+
+    /**
      * Unregister a channel (e.g. on session end).
      */
     fun unregisterChannel(channel: Int) {

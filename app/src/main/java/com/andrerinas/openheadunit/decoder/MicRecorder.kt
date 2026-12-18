@@ -1,5 +1,6 @@
 package com.andrerinas.openheadunit.decoder
 
+import com.andrerinas.openheadunit.R
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
@@ -245,7 +246,7 @@ class MicRecorder(private val sampleRate: Int, private val context: Context) {
                 ) == PackageManager.PERMISSION_GRANTED
             }.getOrDefault(false)
             if (!permGranted) {
-                return SelfTestResult(false, 0, 0, 0, 0, "Falta el permiso RECORD_AUDIO")
+                return SelfTestResult(false, 0, 0, 0, 0, context.getString(R.string.qy_mic_no_perm))
             }
 
             val minBuf = AudioRecord.getMinBufferSize(
@@ -275,7 +276,7 @@ class MicRecorder(private val sampleRate: Int, private val context: Context) {
                 runCatching { audioRecord.release() }
                 return SelfTestResult(
                     false, 0, 0, 0, 0,
-                    "STATE_INITIALIZED falló (state=${audioRecord.state})",
+                    "STATE_INITIALIZED failed (state=${audioRecord.state})",
                 )
             }
 

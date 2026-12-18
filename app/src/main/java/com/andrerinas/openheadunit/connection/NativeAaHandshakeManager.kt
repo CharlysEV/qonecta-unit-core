@@ -46,6 +46,8 @@ class NativeAaHandshakeManager(
     private val scope: CoroutineScope
 ) {
     companion object {
+        /** Wait after a first pairing before waking the phone: its own Android Auto usually calls first. */
+        private const val NEW_BOND_SETTLE_MS = 2500L
         private val AA_UUID = UUID.fromString("4de17a00-52cb-11e6-bdf4-0800200c9a66")
         private val DEFAULT_5GHZ_CHANNELS_MHZ = listOf(5180, 5200, 5220, 5240, 5745, 5765, 5785, 5805, 5825)
         private val HFP_UUID = UUID.fromString("0000111e-0000-1000-8000-00805f9b34fb")
@@ -179,6 +181,10 @@ class NativeAaHandshakeManager(
             ) return
 
             val action = intent?.action ?: return
+            if (action == BluetoothDevice.ACTION_BOND_STATE_CHANGED) {
+                onBondStateChanged(intent)
+                return
+            }
             val shouldWakeNow = when (action) {
                 BluetoothDevice.ACTION_ACL_DISCONNECTED -> true
                 ACTION_HFP_CLIENT_CONNECTION_STATE_CHANGED -> {
@@ -215,6 +221,36 @@ class NativeAaHandshakeManager(
         }
     }
 
+    /**
+     * First pairing: the user tapped «Connect Android Auto», paired the phone, and then had to tap
+     * the button a second time, because the wake loop had already ended with no paired phone to
+     * wake. Now the new bond itself continues the connection, as plugging in a USB cable does.
+     */
+    private fun onBondStateChanged(intent: Intent) {
+        if (intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.ERROR) != BluetoothDevice.BOND_BONDED) return
+        val device = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+        } ?: return
+        val name = runCatching { device.name }.getOrNull()
+        val uuids = runCatching { device.uuids?.map { it.uuid } }.getOrNull()
+        if (BluetoothWakePolicy.isAppleDevice(name, uuids)) return
+        AppLog.i("NativeAA: New phone paired (${name ?: "?"}, ${device.address}) — continuing the wireless connection without a second tap.")
+        scope.launch(Dispatchers.IO + CoroutineName("NativeAa-NewBond")) {
+            // Give the phone a moment: right after pairing its own Android Auto often calls us first.
+            delay(NEW_BOND_SETTLE_MS)
+            if (!isRunning || aaListenersClosedForSession || isAttemptInFlight() || commManager.isConnected ||
+                commManager.connectionState.value is CommManager.ConnectionState.Connecting
+            ) {
+                AppLog.i("NativeAA: New phone already connecting on its own — no extra wake needed.")
+                return@launch
+            }
+            withContext(Dispatchers.Main) { manualPoke(device.address) }
+        }
+    }
+
     private val btAdapterStateReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context?, intent: Intent?) {
             if (intent?.action != BluetoothAdapter.ACTION_STATE_CHANGED) return
@@ -247,6 +283,7 @@ class NativeAaHandshakeManager(
         runCatching {
             val filter = IntentFilter().apply {
                 addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
+                addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
                 addAction(ACTION_HFP_CLIENT_CONNECTION_STATE_CHANGED)
             }
             ContextCompat.registerReceiver(
@@ -1029,7 +1066,14 @@ class NativeAaHandshakeManager(
                     bonded
                 } else {
                     AppLog.w("NativeAA: No 'Auto Start BT Device' selected in settings. Poking all paired devices as fallback...")
-                    adapter.bondedDevices.toList()
+                    val (apple, others) = adapter.bondedDevices.toList().partition { device ->
+                        val uuids = runCatching { device.uuids?.map { it.uuid } }.getOrNull()
+                        BluetoothWakePolicy.isAppleDevice(runCatching { device.name }.getOrNull(), uuids)
+                    }
+                    if (apple.isNotEmpty()) {
+                        AppLog.i("NativeAA: Not waking ${apple.size} Apple device(s) for Android Auto: ${apple.joinToString { runCatching { it.name }.getOrNull() ?: "?" }}")
+                    }
+                    others
                 }
 
                 if (devicesToPoke.isEmpty()) {

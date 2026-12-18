@@ -61,11 +61,12 @@ sealed class BridgeMessage {
         }
     }
 
-    /** Coche → móvil: abre Google Maps hacia [dest] pasando por [via] (en orden). */
+    /** Coche → móvil: abre Google Maps o Waze hacia [dest] pasando por [via] (en orden). */
     data class Navigate(
         val id: String,
         val dest: NavPoint,
         val via: List<NavPoint> = emptyList(),
+        val app: String = BridgeConstants.NAV_APP_MAPS,
     ) : BridgeMessage()
 
     /** Móvil → coche: resultado de [Navigate]. */
@@ -77,6 +78,7 @@ sealed class BridgeMessage {
     ) : BridgeMessage() {
         companion object {
             const val ERR_NO_MAPS = "no_maps"
+            const val ERR_NO_WAZE = "no_waze"
             const val ERR_BACKGROUND_BLOCKED = "background_blocked"
             const val ERR_NEEDS_TAP = "needs_tap"
             const val ERR_BAD_REQUEST = "bad_request"
@@ -94,6 +96,7 @@ sealed class BridgeMessage {
         val body: String? = null,
         val contentType: String? = null,
         val timeoutMs: Int = 12_000,
+        val headers: Map<String, String> = emptyMap(),
     ) : BridgeMessage()
 
     /** Móvil → coche: respuesta de [HttpFetch]. */
@@ -151,6 +154,61 @@ sealed class BridgeMessage {
         val ok: Boolean = false,
     ) : BridgeMessage()
 
+    /** Móvil → coche: estado de mando Bluetooth/USB o táctil de Companion para los emuladores retro. */
+    data class EmuPad(
+        val player: Int = 0,
+        val mask: Int = 0,
+        val active: Boolean = true,
+        val deviceName: String = "",
+    ) : BridgeMessage()
+
+    /**
+     * Phone → car: the phone offers its mobile data as an HTTP proxy at one of [hosts]:[port], so
+     * Qonecta can spare the car's small data plan. [token] goes in `Proxy-Authorization`. An empty
+     * [hosts] list withdraws the offer.
+     */
+    data class InternetGateway(
+        val hosts: List<String>,
+        val port: Int,
+        val token: String,
+    ) : BridgeMessage()
+
+    /**
+     * Phone → car: laboratory command. [cmd] is one of [LabCommand.PROBE], [LabCommand.CAMERAS] or
+     * [LabCommand.SNAPSHOT] (with the camera id in [arg]). The car answers with a [LabResult] of the same id.
+     */
+    data class LabCommand(
+        val id: String,
+        val cmd: String,
+        val arg: String = "",
+    ) : BridgeMessage() {
+        companion object {
+            const val PROBE = "probe"
+            const val CAMERAS = "cameras"
+            const val SNAPSHOT = "snapshot"
+        }
+    }
+
+    /**
+     * Car → phone: result of a [LabCommand] (same [id]) or, with an id starting with
+     * [LabResult.FROM_CAR_PREFIX], of a test the driver ran on the car's own screen.
+     * [data] is optional JSON (the camera list); [jpegBase64] carries the photo of a snapshot.
+     */
+    data class LabResult(
+        val id: String,
+        val cmd: String,
+        val ok: Boolean,
+        val text: String,
+        val data: String = "",
+        val jpegBase64: String = "",
+    ) : BridgeMessage() {
+        val fromCar: Boolean get() = id.startsWith(FROM_CAR_PREFIX)
+
+        companion object {
+            const val FROM_CAR_PREFIX = "car-"
+        }
+    }
+
     object Ping : BridgeMessage()
     object Pong : BridgeMessage()
 
@@ -193,6 +251,9 @@ object BridgeCodec {
                 val arr = JSONArray()
                 msg.via.forEach { arr.put(it.toJson()) }
                 o.put("via", arr)
+                if (msg.app != BridgeConstants.NAV_APP_MAPS) {
+                    o.put("app", msg.app)
+                }
             }
             is BridgeMessage.NavResult -> {
                 o.put("t", "navResult")
@@ -209,6 +270,11 @@ object BridgeCodec {
                 msg.body?.let { o.put("body", it) }
                 msg.contentType?.let { o.put("contentType", it) }
                 o.put("timeoutMs", msg.timeoutMs)
+                if (msg.headers.isNotEmpty()) {
+                    val hObj = JSONObject()
+                    for ((k, v) in msg.headers) hObj.put(k, v)
+                    o.put("headers", hObj)
+                }
             }
             is BridgeMessage.HttpResult -> {
                 o.put("t", "httpResult")
@@ -260,6 +326,34 @@ object BridgeCodec {
                 o.put("done", msg.done)
                 o.put("ok", msg.ok)
             }
+            is BridgeMessage.EmuPad -> {
+                o.put("t", "emuPad")
+                o.put("p", msg.player)
+                o.put("m", msg.mask)
+                o.put("a", msg.active)
+                if (msg.deviceName.isNotBlank()) o.put("d", msg.deviceName)
+            }
+            is BridgeMessage.InternetGateway -> {
+                o.put("t", "internetGateway")
+                o.put("hosts", JSONArray().apply { msg.hosts.forEach { put(it) } })
+                o.put("port", msg.port)
+                o.put("token", msg.token)
+            }
+            is BridgeMessage.LabCommand -> {
+                o.put("t", "labCmd")
+                o.put("id", msg.id)
+                o.put("cmd", msg.cmd)
+                if (msg.arg.isNotEmpty()) o.put("arg", msg.arg)
+            }
+            is BridgeMessage.LabResult -> {
+                o.put("t", "labResult")
+                o.put("id", msg.id)
+                o.put("cmd", msg.cmd)
+                o.put("ok", msg.ok)
+                o.put("text", msg.text)
+                if (msg.data.isNotEmpty()) o.put("data", msg.data)
+                if (msg.jpegBase64.isNotEmpty()) o.put("jpeg", msg.jpegBase64)
+            }
             BridgeMessage.Ping -> o.put("t", "ping")
             BridgeMessage.Pong -> o.put("t", "pong")
             is BridgeMessage.Unknown -> o.put("t", msg.type)
@@ -293,6 +387,7 @@ object BridgeCodec {
                     id = o.getString("id"),
                     dest = NavPoint.fromJson(o.getJSONObject("dest")),
                     via = (0 until viaArr.length()).map { NavPoint.fromJson(viaArr.getJSONObject(it)) },
+                    app = o.optString("app", BridgeConstants.NAV_APP_MAPS).ifBlank { BridgeConstants.NAV_APP_MAPS },
                 )
             }
             "navResult" -> BridgeMessage.NavResult(
@@ -301,14 +396,27 @@ object BridgeCodec {
                 error = o.optString("error", "").ifBlank { null },
                 viaSent = o.optInt("viaSent", 0),
             )
-            "httpFetch" -> BridgeMessage.HttpFetch(
-                id = o.getString("id"),
-                url = o.getString("url"),
-                method = o.optString("method", "GET"),
-                body = o.optString("body", "").ifBlank { null },
-                contentType = o.optString("contentType", "").ifBlank { null },
-                timeoutMs = o.optInt("timeoutMs", 12_000),
-            )
+            "httpFetch" -> {
+                val hObj = o.optJSONObject("headers")
+                val hdrs = if (hObj != null) {
+                    val m = LinkedHashMap<String, String>()
+                    val keys = hObj.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        m[k] = hObj.optString(k, "")
+                    }
+                    m
+                } else emptyMap()
+                BridgeMessage.HttpFetch(
+                    id = o.getString("id"),
+                    url = o.getString("url"),
+                    method = o.optString("method", "GET"),
+                    body = o.optString("body", "").ifBlank { null },
+                    contentType = o.optString("contentType", "").ifBlank { null },
+                    timeoutMs = o.optInt("timeoutMs", 12_000),
+                    headers = hdrs,
+                )
+            }
             "httpResult" -> BridgeMessage.HttpResult(
                 id = o.getString("id"),
                 status = o.optInt("status", 0),
@@ -352,6 +460,30 @@ object BridgeCodec {
                 message = o.optString("message", ""),
                 done = o.optBoolean("done", false),
                 ok = o.optBoolean("ok", false),
+            )
+            "emuPad" -> BridgeMessage.EmuPad(
+                player = o.optInt("p", 0),
+                mask = o.optInt("m", 0),
+                active = o.optBoolean("a", true),
+                deviceName = o.optString("d", ""),
+            )
+            "internetGateway" -> BridgeMessage.InternetGateway(
+                hosts = o.optJSONArray("hosts")?.let { arr -> (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() } }.orEmpty(),
+                port = o.optInt("port", 0),
+                token = o.optString("token", ""),
+            )
+            "labCmd" -> BridgeMessage.LabCommand(
+                id = o.getString("id"),
+                cmd = o.optString("cmd", ""),
+                arg = o.optString("arg", ""),
+            )
+            "labResult" -> BridgeMessage.LabResult(
+                id = o.getString("id"),
+                cmd = o.optString("cmd", ""),
+                ok = o.optBoolean("ok", false),
+                text = o.optString("text", ""),
+                data = o.optString("data", ""),
+                jpegBase64 = o.optString("jpeg", ""),
             )
             "ping" -> BridgeMessage.Ping
             "pong" -> BridgeMessage.Pong

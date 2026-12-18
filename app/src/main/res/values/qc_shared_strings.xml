@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="qy_usb_detected">🔌 USB cable detected (%1$s)</string>
+    <string name="qy_usb_switch_msg">You plugged the phone in by USB while a Wi-Fi connection or mode is active.\n\nTo use the cable without interference or drop-outs, close the Wi-Fi connection and switch to the USB cable?</string>
+    <string name="qy_usb_switch_btn">🔌 Close Wi-Fi and use the USB cable</string>
+    <string name="qz_stats_frame"> (%1$s ms/frame)</string>
+    <string name="qz_stats_wifi">Wi-Fi: buffer %1$s ms · jitter %2$s ms · %3$s · skipped %4$s/5s</string>
+    <string name="qz_stats_phone_clock">phone clock</string>
+    <string name="qz_stats_est_clock">estimated clock</string>
+    <string name="qz_stats_video_usb">Video: USB / direct</string>
+    <string name="qz_stats_music">Music: buffer %1$s · drop-outs %2$s</string>
+    <string name="qz_stats_music_none">Music: --</string>
+    <string name="qy_usb_keep_wifi">📡 Keep using Wi-Fi</string>
+    <string name="qu_return_pill">← Back to Qonecta</string>
+    <string name="qy_mic_no_perm">The RECORD_AUDIO permission is missing</string>
+    <string name="qu_conn_card_title">📱 Qonecta Companion (phone app)</string>
+    <string name="qu_conn_cs_title">📱 Qonecta Companion bridge</string>
+    <string name="qu_conn_cs_connected">● Connected to %1$s (%2$s)</string>
+    <string name="qu_conn_cs_phone_fallback">phone</string>
+    <string name="qu_conn_cs_pairing">🔑 Waiting for pairing from the phone…</string>
+    <string name="qu_conn_cs_listening">○ Waiting for Qonecta Companion (Wi-Fi Direct / BT) · %1$d paired</string>
+    <string name="qu_conn_pair_title">🔑 Pair phone (PIN + QR)</string>
+    <string name="qu_conn_pair_sub_paired">%1$d phone(s) paired · Tap to add another phone</string>
+    <string name="qu_conn_pair_sub_none">Shows a 6-digit code and QR to pair the Qonecta Companion app</string>
+    <string name="qc_conn_cs_disabled_core">Off (opt-in). In Core the phone sees the car and can collect its reports for support; live car data (battery, trips) is in Unit+ Extended.</string>
+    <string name="qc_bt_perm_missing">Qonecta Unit has no Bluetooth permission</string>
+    <string name="qy_close">Close</string>
+    <string name="qy_pair_bt_ready">🔵 BT ready</string>
+    <string name="qy_pair_bt_starting">🔵 BT starting…</string>
+    <string name="qy_pair_connected">✅ Connected to %1$s (%2$s)</string>
+    <string name="qy_pair_help">In Qonecta Companion (phone) → 🔗 Connection tap “📷 Scan QR” or type this PIN (valid 5 min).</string>
+    <string name="qy_pair_title">🔑 Pair Qonecta Companion</string>
+    <string name="qy_phone">phone</string>
+    <string name="qy_phone_cap">Phone</string>
+    <string name="qy_car_bt_off">Car Bluetooth is off</string>
+</resources>

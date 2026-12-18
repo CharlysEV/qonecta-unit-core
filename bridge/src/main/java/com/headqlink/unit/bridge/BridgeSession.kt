@@ -20,6 +20,9 @@ class BridgeServerSession(
     private val logsProvider: (Int) -> Pair<String, String> = { _ -> "qonecta-unit-logs.txt" to "" },
     private val telemetryHandler: ((BridgeMessage.TelemetrySync) -> Unit)? = null,
     private val apkPushHandler: ((BridgeMessage.ApkPushStart, (BridgeMessage) -> Unit) -> Unit)? = null,
+    private val emuPadHandler: ((BridgeMessage.EmuPad) -> Unit)? = null,
+    private val gatewayHandler: ((BridgeMessage.InternetGateway) -> Unit)? = null,
+    private val labHandler: ((BridgeMessage.LabCommand) -> BridgeMessage.LabResult)? = null,
 ) {
     @Volatile
     var deviceName: String = ""
@@ -137,6 +140,23 @@ class BridgeServerSession(
                         }, "BridgeServer-Logs-${msg.id}").apply { isDaemon = true }.start()
                     }
                     is BridgeMessage.TelemetrySync -> runCatching { telemetryHandler?.invoke(msg) }
+                    is BridgeMessage.EmuPad -> runCatching { emuPadHandler?.invoke(msg) }
+                    is BridgeMessage.InternetGateway -> runCatching { gatewayHandler?.invoke(msg) }
+                    is BridgeMessage.LabCommand -> {
+                        val h = labHandler
+                        if (h == null) {
+                            runCatching {
+                                channel.send(BridgeMessage.LabResult(msg.id, msg.cmd, ok = false, text = "unsupported"))
+                            }
+                        } else {
+                            Thread({
+                                val res = runCatching { h(msg) }.getOrElse { e ->
+                                    BridgeMessage.LabResult(msg.id, msg.cmd, ok = false, text = "Error: ${e.message}")
+                                }
+                                runCatching { channel.send(res) }
+                            }, "BridgeServer-Lab-${msg.id}").apply { isDaemon = true }.start()
+                        }
+                    }
                     is BridgeMessage.ApkPushStart -> {
                         val h = apkPushHandler
                         if (h == null) {
@@ -179,15 +199,23 @@ class BridgeServerSession(
     /** Manda al móvil el estado en vivo del coche (JSON). false si la conexión ya no vale. */
     fun sendTelemetry(json: String): Boolean = runCatching { channel.send(BridgeMessage.TelemetrySync(json)) }.isSuccess
 
+    /** Sends the phone the result of a test the driver ran on the car's screen. */
+    fun sendLabResult(msg: BridgeMessage.LabResult): Boolean = runCatching { channel.send(msg) }.isSuccess
+
     /**
-     * Pide al móvil que abra Google Maps. Bloquea hasta la respuesta o [timeoutMs].
+     * Pide al móvil que abra Google Maps o Waze. Bloquea hasta la respuesta o [timeoutMs].
      * @return la respuesta, o `null` si no llegó (conexión caída o sin respuesta a tiempo).
      */
-    fun navigate(dest: NavPoint, via: List<NavPoint>, timeoutMs: Long = BridgeConstants.NAV_RESULT_TIMEOUT_MS): BridgeMessage.NavResult? {
+    fun navigate(
+        dest: NavPoint,
+        via: List<NavPoint>,
+        timeoutMs: Long = BridgeConstants.NAV_RESULT_TIMEOUT_MS,
+        app: String = BridgeConstants.NAV_APP_MAPS,
+    ): BridgeMessage.NavResult? {
         val id = "n" + nextId.getAndIncrement()
         val p = Pending()
         pending[id] = p
-        val sent = runCatching { channel.send(BridgeMessage.Navigate(id, dest, via)) }.isSuccess
+        val sent = runCatching { channel.send(BridgeMessage.Navigate(id, dest, via, app)) }.isSuccess
         if (!sent) {
             pending.remove(id)
             channel.close()
@@ -207,12 +235,13 @@ class BridgeServerSession(
         body: String? = null,
         contentType: String? = null,
         timeoutMs: Int = 12_000,
+        headers: Map<String, String> = emptyMap(),
     ): BridgeMessage.HttpResult? {
         val id = "h" + nextId.getAndIncrement()
         val p = PendingHttp()
         pendingHttp[id] = p
         val sent = runCatching {
-            channel.send(BridgeMessage.HttpFetch(id, url, method, body, contentType, timeoutMs))
+            channel.send(BridgeMessage.HttpFetch(id, url, method, body, contentType, timeoutMs, headers))
         }.isSuccess
         if (!sent) {
             pendingHttp.remove(id)
@@ -241,6 +270,16 @@ class BridgeClientSession(
     private val pendingLogs = ConcurrentHashMap<String, PendingLogs>()
     private val pendingApkReady = ConcurrentHashMap<String, PendingApkReady>()
     private val apkStatusListeners = ConcurrentHashMap<String, (BridgeMessage.ApkPushStatus) -> Unit>()
+    private val pendingLab = ConcurrentHashMap<String, PendingLab>()
+
+    /** Lab results nobody asked for: tests the driver ran on the car's own screen. */
+    @Volatile
+    var onUnsolicitedLabResult: ((BridgeMessage.LabResult) -> Unit)? = null
+
+    private class PendingLab {
+        val latch = CountDownLatch(1)
+        @Volatile var result: BridgeMessage.LabResult? = null
+    }
 
     private class PendingLogs {
         val latch = CountDownLatch(1)
@@ -302,6 +341,15 @@ class BridgeClientSession(
                         it.result = msg
                         it.latch.countDown()
                     }
+                    is BridgeMessage.LabResult -> {
+                        val p = pendingLab.remove(msg.id)
+                        if (p != null) {
+                            p.result = msg
+                            p.latch.countDown()
+                        } else {
+                            runCatching { onUnsolicitedLabResult?.invoke(msg) }
+                        }
+                    }
                     is BridgeMessage.ApkPushReady -> pendingApkReady.remove(msg.id)?.let {
                         it.result = msg
                         it.latch.countDown()
@@ -326,7 +374,27 @@ class BridgeClientSession(
             pendingApkReady.values.forEach { it.latch.countDown() }
             pendingApkReady.clear()
             apkStatusListeners.clear()
+            pendingLab.values.forEach { it.latch.countDown() }
+            pendingLab.clear()
         }
+    }
+
+    /**
+     * Sends a [BridgeMessage.LabCommand] and blocks until the car answers or [timeoutMs] passes.
+     * @return the result, or `null` (no connection, timeout, or a car app that predates the lab).
+     */
+    fun labCommand(cmd: String, arg: String = "", timeoutMs: Long = 30_000L): BridgeMessage.LabResult? {
+        val id = "lab" + nextId.getAndIncrement()
+        val p = PendingLab()
+        pendingLab[id] = p
+        val sent = runCatching { channel.send(BridgeMessage.LabCommand(id, cmd, arg)) }.isSuccess
+        if (!sent) {
+            pendingLab.remove(id)
+            return null
+        }
+        p.latch.await(timeoutMs, TimeUnit.MILLISECONDS)
+        pendingLab.remove(id)
+        return p.result
     }
 
     /**
@@ -394,4 +462,24 @@ class BridgeClientSession(
 
     /** Manda al coche un paquete JSON de sincronización (precios de energía/combustible, viajes eliminados u ocultos). */
     fun sendTelemetry(json: String): Boolean = runCatching { channel.send(BridgeMessage.TelemetrySync(json)) }.isSuccess
+
+    /** Offers the phone's mobile data to the car as an HTTP proxy (see [BridgeMessage.InternetGateway]). */
+    fun sendInternetGateway(msg: BridgeMessage.InternetGateway): Boolean = runCatching { channel.send(msg) }.isSuccess
+
+    /** Manda al coche el estado actual del mando Companion (físico BT/USB o táctil) para el emulador. */
+    fun sendEmuPad(
+        player: Int,
+        mask: Int,
+        active: Boolean = true,
+        deviceName: String = "",
+    ): Boolean = runCatching {
+        channel.send(
+            BridgeMessage.EmuPad(
+                player = player.coerceIn(0, 1),
+                mask = mask,
+                active = active,
+                deviceName = deviceName,
+            )
+        )
+    }.isSuccess
 }
