@@ -105,6 +105,7 @@ internal enum class CarPlayStageCategory {
     PERM,
     INTERRUPTED,
     PLUG_USB,
+    USB_UNSTABLE,
     LOOKING,
     CONNECTING,
     RECONNECTING,
@@ -113,6 +114,7 @@ internal enum class CarPlayStageCategory {
 }
 
 internal fun classifyCarPlayStage(message: String): CarPlayStageCategory = when {
+    message.contains("keeps dropping off USB", true) -> CarPlayStageCategory.USB_UNSTABLE
     message.contains("Turn on Wi-Fi", true) -> CarPlayStageCategory.WIFI_ON
     message.contains("Allow precise Location", true) -> CarPlayStageCategory.LOC_PERM
     message.contains("Allow Nearby devices", true) -> CarPlayStageCategory.NEARBY_PERM
@@ -237,6 +239,7 @@ class CarPlayHostActivity : ComponentActivity() {
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             microphoneAvailable = granted
             microphonePermissionResolved = true
+            awaitingMicrophonePermission = false
             appendLog(if (granted) "Microphone permission granted" else "Microphone permission denied")
             requestStartupPrerequisites()
         }
@@ -364,6 +367,7 @@ class CarPlayHostActivity : ComponentActivity() {
     private var locationPermissionAvailable = false
     private var microphoneAvailable = false
     private var microphonePermissionResolved = false
+    private var awaitingMicrophonePermission = false
     private var wirelessEnabled = false
     private var mfiTarget = MfiTarget.USB_CH341
     private var mfiI2cPath = AirPlayPersistence.DEFAULT_MFI_I2C_PATH
@@ -503,9 +507,12 @@ class CarPlayHostActivity : ComponentActivity() {
                 "transport=${if (wirelessEnabled) "wireless" else "wired"}",
         )
         val reusedBackgroundSession = if (simulateIphone) false else adoptBackgroundSession()
-        // Experimental lab mic: only active if user toggled it ON in Audio settings AND granted RECORD_AUDIO.
-        microphoneAvailable = isExperimentalCarMicActive()
-        microphonePermissionResolved = true
+        // Car mic for CarPlay calls: on by default (Audio settings › CarPlay switch). Without it the
+        // iPhone may send the call to the car but nobody hears the driver. If RECORD_AUDIO is still
+        // missing, requestStartupPrerequisites() asks for it once before CarPlay starts.
+        microphoneAvailable = isCarPlayMicActive()
+        microphonePermissionResolved =
+            microphoneAvailable || !wantsCarPlayMic() || simulateIphone || reusedBackgroundSession
         if (simulateIphone) {
             vpnReady = true
             wirelessPermissionsReady = true
@@ -562,6 +569,10 @@ class CarPlayHostActivity : ComponentActivity() {
     }
 
     private fun requestStartupPrerequisites() {
+        if (!microphonePermissionResolved) {
+            requestMicrophonePermission()
+            return
+        }
         if (locationReportingEnabled && !locationPermissionAvailable) {
             requestLocationPermission()
             return
@@ -571,6 +582,12 @@ class CarPlayHostActivity : ComponentActivity() {
         } else {
             requestVpnConsent()
         }
+    }
+
+    private fun requestMicrophonePermission() {
+        if (awaitingMicrophonePermission) return
+        awaitingMicrophonePermission = true
+        microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
     }
 
     private fun requestLocationPermission() {
@@ -2827,7 +2844,11 @@ class CarPlayHostActivity : ComponentActivity() {
             if (appSettings?.clusterMapEnabled == true &&
                 com.andrerinas.openheadunit.cluster.ClusterMapController.hasClusterDisplay(this)
             ) {
-                appendLog("CarPlay instrument cluster display enabled (720x720 on Display 2)")
+                val clusterSafe = com.shilapi.xcertplay.airplay.CarPlayClusterSafeArea.forMarker(
+                    appSettings.clusterMarkerX,
+                    appSettings.clusterMarkerY,
+                )
+                appendLog("CarPlay instrument cluster display enabled (720x720 on Display 2) safeArea=$clusterSafe")
                 AirPlayDisplayConfig(
                     widthPixels = 720,
                     heightPixels = 720,
@@ -2835,7 +2856,7 @@ class CarPlayHostActivity : ComponentActivity() {
                     heightPhysicalMm = 109,
                     fps = 30,
                     features = 0,
-                    safeArea = com.shilapi.xcertplay.airplay.AirPlayInsets(top = 144, bottom = 72, left = 0, right = 0),
+                    safeArea = clusterSafe,
                     safeAreaDrawOutside = true,
                     initialUrl = "maps:/car/instrumentcluster/map",
                 )
@@ -3051,9 +3072,13 @@ class CarPlayHostActivity : ComponentActivity() {
         )
     }
 
-    private fun isExperimentalCarMicActive(): Boolean =
+    private fun wantsCarPlayMic(): Boolean =
+        runCatching { com.andrerinas.openheadunit.utils.Settings(this).carPlayCarMicEnabled }
+            .getOrDefault(true)
+
+    private fun isCarPlayMicActive(): Boolean =
         runCatching {
-            com.andrerinas.openheadunit.utils.Settings(this).experimentalCarMicEnabled &&
+            wantsCarPlayMic() &&
                 androidx.core.content.ContextCompat.checkSelfPermission(
                     this,
                     Manifest.permission.RECORD_AUDIO,
@@ -3078,6 +3103,8 @@ class CarPlayHostActivity : ComponentActivity() {
                     CarPlayBackgroundSession.active = true
                     reconnectAttempts = 0
                     syncAirPlayDarkMode()
+                    // #167: day/night also reaches the iPhone when this screen is not showing.
+                    CarPlayNightFollower.follow(this@CarPlayHostActivity, session, darkMode)
                     if (menuOpen) return@runOnUiThread
                     appendLog("AirPlay session active")
                 }
@@ -3086,6 +3113,7 @@ class CarPlayHostActivity : ComponentActivity() {
             override fun onSessionEnded(session: AirPlaySession) {
                 runOnUiThread {
                     if (activeAirPlaySession === session) activeAirPlaySession = null
+                    CarPlayNightFollower.stop(session)
                     CarPlayBackgroundSession.active = false
                     if (menuOpen || controllerGeneration != restartGeneration) {
                         return@runOnUiThread
@@ -3110,7 +3138,10 @@ class CarPlayHostActivity : ComponentActivity() {
             }
 
             override fun onDebugLog(message: String) {
-                if (DiagnosticRedactor.redact(message) == null) return
+                val redacted = DiagnosticRedactor.redact(message) ?: return
+                // Also into the app's report: the steps of a CarPlay connection (iPhone found, permission
+                // asked, granted or refused...) were only in this screen's own log (forum #161).
+                if (!message.startsWith(PROTOCOL_TRACE_PREFIX)) runCatching { AppLog.i("[CarPlay] $redacted") }
                 runOnUiThread {
                     if (controllerGeneration != restartGeneration) {
                         return@runOnUiThread
@@ -3312,6 +3343,7 @@ class CarPlayHostActivity : ComponentActivity() {
     private fun syncAirPlayDarkMode() {
         val session = activeAirPlaySession ?: return
         val night = darkMode
+        CarPlayNightFollower.noteSent(night)
         airPlayCommandExecutor.execute {
             try {
                 val sent = session.setNightMode(night)
@@ -3353,9 +3385,17 @@ class CarPlayHostActivity : ComponentActivity() {
                 "Display updated while handshake is reset: " +
                     "${previous.width}x${previous.height} -> ${size.width}x${size.height}",
             )
-        } else if (CarPlayBackgroundSession.active &&
-            (previous.width > previous.height) == (size.width > size.height)
+        } else if (CarPlayDisplayJitter.ignore(
+                sessionActive = CarPlayBackgroundSession.active,
+                // Core has no split screen: only the orientation decides.
+                splitActive = false,
+                previousW = previous.width, previousH = previous.height,
+                newW = size.width, newH = size.height,
+            )
         ) {
+            // #136: the session keeps running at its size; remembering the ignored size here made the next
+            // reconnection ask the iPhone for it instead of the screen's real size.
+            activeDisplaySize = previous
             appendLog(
                 "Display size jitter ignored while CarPlay session is active: " +
                     "${previous.width}x${previous.height} -> ${size.width}x${size.height}",
@@ -3731,6 +3771,7 @@ class CarPlayHostActivity : ComponentActivity() {
         CarPlayStageCategory.PERM -> getString(R.string.cp_stage_perm)
         CarPlayStageCategory.INTERRUPTED -> getString(R.string.cp_stage_interrupted)
         CarPlayStageCategory.PLUG_USB -> getString(R.string.cp_stage_plug_usb)
+        CarPlayStageCategory.USB_UNSTABLE -> getString(R.string.cp_stage_usb_unstable)
         CarPlayStageCategory.LOOKING -> getString(R.string.cp_stage_looking)
         CarPlayStageCategory.CONNECTING -> getString(R.string.cp_stage_connecting)
         CarPlayStageCategory.RECONNECTING -> getString(R.string.cp_stage_reconnecting)
@@ -3821,6 +3862,7 @@ class CarPlayHostActivity : ComponentActivity() {
         CarPlayStatus.WirelessActive -> "Wireless CarPlay active"
         CarPlayStatus.DiscoveringIphone -> "Discovering iPhone"
         CarPlayStatus.WaitingForIphone -> "Waiting for iPhone over USB"
+        CarPlayStatus.IphoneUsbUnstable -> "iPhone keeps dropping off USB"
         CarPlayStatus.RequestingIphonePermission -> "Requesting iPhone USB permission"
         CarPlayStatus.WaitingForReenumeration -> "Waiting for iPhone re-enumeration"
         CarPlayStatus.SelectingConfiguration -> "Selecting CarPlay configuration"

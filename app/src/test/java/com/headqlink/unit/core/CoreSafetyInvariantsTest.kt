@@ -104,6 +104,16 @@ class CoreSafetyInvariantsTest {
     }
 
     @Test
+    fun carPlayUsesTheCarMicByDefaultWithoutTurningItOnForAndroidAuto() {
+        val settings = Settings(fakeContext())
+        assertTrue("CarPlay calls need the car mic, on by default", settings.carPlayCarMicEnabled)
+        assertFalse("Android Auto mic stays off by default", settings.experimentalCarMicEnabled)
+        settings.carPlayCarMicEnabled = false
+        assertFalse("CarPlay car mic can be turned off", settings.carPlayCarMicEnabled)
+        assertFalse(settings.experimentalCarMicEnabled)
+    }
+
+    @Test
     fun clusterExtendedAndCompanionAreDisabledByDefault() {
         val ctx = fakeContext()
         val settings = Settings(ctx)

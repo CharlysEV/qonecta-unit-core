@@ -227,7 +227,24 @@ class WifiDirectManager(private val context: Context) : WifiP2pManager.Connectio
             armNativeJoinWatchdog()
             return@Runnable
         }
+        if (phoneOpenedAaChannelSince?.invoke(groupCreateStartedAtElapsedMs) == false) {
+            // No phone has even opened the Android Auto Bluetooth channel, so none holds this group's
+            // credentials. A new group cannot help it, and each recreate risks the P2P radio sticking
+            // BUSY for the rest of the run (#138). Keep the group and wait for the phone.
+            if (silentPhoneLoggedForSsid != nativeJoinWatchdogSsid) {
+                silentPhoneLoggedForSsid = nativeJoinWatchdogSsid
+                AppLog.i("WifiDirectManager: no phone has opened the Android Auto Bluetooth channel since this group was created; keeping the group instead of recreating it.")
+            }
+            rearmNativeJoinWatchdogForSameGroup()
+            return@Runnable
+        }
         recoverNativeGroup("no phone joined within ${NATIVE_JOIN_TIMEOUT_MS / 1000}s")
+    }
+    private var silentPhoneLoggedForSsid: String? = null
+
+    private fun rearmNativeJoinWatchdogForSameGroup() {
+        handler.removeCallbacks(nativeJoinWatchdog)
+        handler.postDelayed(nativeJoinWatchdog, NATIVE_JOIN_TIMEOUT_MS)
     }
 
     private var onCredentialsReady: ((ssid: String, psk: String, ip: String, bssid: String) -> Unit)? = null
@@ -252,6 +269,14 @@ class WifiDirectManager(private val context: Context) : WifiP2pManager.Connectio
 
     fun setNativeSessionConnectedProvider(provider: () -> Boolean) {
         this.isNativeSessionConnected = provider
+    }
+
+    // Set by AapService: whether a phone opened the Android Auto Bluetooth channel at or after the
+    // given elapsedRealtime. Without that, no phone has this group's credentials to join with.
+    private var phoneOpenedAaChannelSince: ((Long) -> Boolean)? = null
+
+    fun setPhoneOpenedAaChannelProvider(provider: (Long) -> Boolean) {
+        this.phoneOpenedAaChannelSince = provider
     }
 
     private var onNativeGroupCreationFailed: (() -> Unit)? = null
@@ -1409,13 +1434,29 @@ class WifiDirectManager(private val context: Context) : WifiP2pManager.Connectio
         recreateNativeGroup(forceStandard = false)
     }
 
+    /**
+     * True when a group we created is already up. Two create flows used to overlap (the 60 s join
+     * recovery and the "stalled >15s" reset); the late one renamed the expected group before its own
+     * createGroup failed BUSY, then saw our working group under the old name, took it for another
+     * app's and stopped Wi-Fi Direct for good (#128, #138). A leftover attempt must stand down instead.
+     */
+    private fun ourGroupAlreadyUp(what: String): Boolean {
+        if (!(isGroupOwner && isConnected)) return false
+        AppLog.i("WifiDirectManager: our P2P group is already up; dropping leftover $what.")
+        return true
+    }
+
     @SuppressLint("MissingPermission")
     private fun createQuietGroup(retryCount: Int) {
         val gen = generation
         if (supersededByStop(gen, "native create")) return
         val mgr = manager ?: return
         val ch = channel ?: return
+        if (ourGroupAlreadyUp("native create attempt $retryCount")) return
         isGroupCreatingOrCreated = true
+        // The stall check measures from here: a recreate is a new attempt, not a creation stuck since
+        // the first group of the session.
+        groupCreateStartedAtElapsedMs = SystemClock.elapsedRealtime()
 
         // Read once per attempt rather than held in a field: the setting is written between runs on
         // a rig, and a group made after the write must be the one the write asked for.
@@ -1491,6 +1532,8 @@ class WifiDirectManager(private val context: Context) : WifiP2pManager.Connectio
                 // does not exist and standardCreateGroup leaves the field UNSPECIFIED.
                 nativeRequestedBand = band
                 AppLog.i("WifiDirectManager: Requesting Native AA P2P group on $bandLabel band.${if (force24) " Forced by debug setting." else ""}")
+                val previousName = sessionOwnership.networkName
+                val previousSaved = ownershipPrefs.getString("network_name", null)
                 sessionOwnership.expect(networkName)
                 ownershipPrefs.edit().putString("network_name", networkName).apply()
                 mgr.createGroup(ch, config, object : WifiP2pManager.ActionListener {
@@ -1509,6 +1552,12 @@ class WifiDirectManager(private val context: Context) : WifiP2pManager.Connectio
                     override fun onFailure(reason: Int) {
                         if (supersededByStop(gen, "native create result")) return
                         val reasonStr = getP2pErrorString(reason)
+                        // This name was never created; the group on the radio (if any) is the one before.
+                        if (previousName != null) sessionOwnership.expect(previousName)
+                        ownershipPrefs.edit().apply {
+                            if (previousSaved != null) putString("network_name", previousSaved) else remove("network_name")
+                        }.apply()
+                        if (ourGroupAlreadyUp("native create retry after $reasonStr")) return
                         if (lastRequestedExplicitFreqMhz > 0 && lastRequestedExplicitFreqMhz == AaP2pChannelMemory.readRemembered(context)) {
                             AaP2pChannelMemory.forget(context)
                         }
@@ -1614,6 +1663,8 @@ class WifiDirectManager(private val context: Context) : WifiP2pManager.Connectio
     private fun standardCreateGroup(mgr: WifiP2pManager, ch: WifiP2pManager.Channel, retryCount: Int, groupMode: String) {
         val gen = generation
         if (supersededByStop(gen, "standard create")) return
+        if (ourGroupAlreadyUp("standard create attempt $retryCount")) return
+        groupCreateStartedAtElapsedMs = SystemClock.elapsedRealtime()
         sessionOwnership.expectSystemName()
         try {
             mgr.createGroup(ch, object : WifiP2pManager.ActionListener {
@@ -1638,6 +1689,7 @@ class WifiDirectManager(private val context: Context) : WifiP2pManager.Connectio
                 override fun onFailure(reason: Int) {
                     if (supersededByStop(gen, "create result")) return
                     val reasonStr = getP2pErrorString(reason)
+                    if (ourGroupAlreadyUp("standard create retry after $reasonStr")) return
                     if (reason == 2 && retryCount < MAX_NATIVE_STANDARD_CREATE_RETRIES) {
                         AppLog.w("WifiDirectManager: standard createGroup failed ($reasonStr), removing group and retrying standard in 2s...")
                         removeOwnedGroup(mgr, ch, object : WifiP2pManager.ActionListener {
@@ -1762,9 +1814,13 @@ class WifiDirectManager(private val context: Context) : WifiP2pManager.Connectio
             // The removeGroup below is the teardown a user exit relies on. If stop() ran while it was
             // in flight, recreating here puts a group back up that nothing is managing and that the
             // phone will keep trying to join - the opposite of what the exit asked for.
-            if (supersededByStop(gen, "Native AA group recreate")) Unit
-            else if (forceStandard) standardCreateGroup(mgr, ch, 0, NATIVE_GROUP_MODE_STANDARD_FALLBACK)
-            else delayedCreateQuietGroup(0)
+            if (!supersededByStop(gen, "Native AA group recreate")) {
+                isGroupOwner = false
+                isConnected = false
+                groupCreateStartedAtElapsedMs = SystemClock.elapsedRealtime()
+                if (forceStandard) standardCreateGroup(mgr, ch, 0, NATIVE_GROUP_MODE_STANDARD_FALLBACK)
+                else delayedCreateQuietGroup(0)
+            }
         }
         removeOwnedGroup(mgr, ch, object : WifiP2pManager.ActionListener {
             override fun onSuccess() { createFresh() }

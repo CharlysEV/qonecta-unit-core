@@ -21,6 +21,7 @@ internal class AapReadMultipleMessages(
     private val recvHeader = AapMessageIncoming.EncryptedHeader()
     private val msgBuffer = ByteArray(4 * 1024 * 1024) 
     private val skipBuffer = ByteArray(4)
+    private val undecodable = AapReadRecoveryPolicy.UndecodableRun()
 
     override fun doRead(connection: AccessoryConnection): Int {
         val size = try {
@@ -112,6 +113,12 @@ internal class AapReadMultipleMessages(
                 // record sequence advances per record and a record we never unwrap desynchronises
                 // the session for good.
                 val msg = AapMessageIncoming.decrypt(recvHeader, 0, msgBuffer, ssl)
+
+                if (undecodable.record(msg != null)) {
+                    AppLog.e("AapRead: ${undecodable.count} messages in a row could not be decoded; the USB stream is out of step. Reconnecting now instead of waiting for the phone to reset USB.")
+                    fifo.clear()
+                    return false
+                }
 
                 if (msg != null && !injectedDrop) {
                     handler.handle(msg)

@@ -68,6 +68,8 @@ class NativeAaHandshakeManager(
         private const val HEADSET_CLIENT_PROXY_TIMEOUT_MS = 2_000L
         private const val HEADSET_CLIENT_RECONNECT_GAP_MS = 1_500L
         private const val HEADSET_CLIENT_WAIT_AFTER_RECONNECT_MS = 8_000L
+        // A phone that knows AA_UUID dials back within a few seconds of the hands-free cycle.
+        private const val SILENT_PHONE_AFTER_CYCLE_MS = 25_000L
 
         /**
          * How long to wait for the port after asking for the server to be (re)started.
@@ -414,6 +416,38 @@ class NativeAaHandshakeManager(
 
     fun hasCredentials(): Boolean = credentials != null
 
+    // When a phone last opened the Android Auto Bluetooth channel (elapsedRealtime, 0 = never).
+    @Volatile private var lastAaChannelOpenedAt = 0L
+    private val silentPhonesLogged = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+
+    /** True when a phone opened the Android Auto Bluetooth channel at or after [sinceElapsedMs]. */
+    fun aaChannelOpenedSince(sinceElapsedMs: Long): Boolean =
+        lastAaChannelOpenedAt != 0L && lastAaChannelOpenedAt >= sinceElapsedMs
+
+    /**
+     * After the hands-free link was cycled, the phone's Android Auto should dial back on AA_UUID
+     * within seconds. If it never does, waking it again cannot help: the phone either cached this
+     * car's Bluetooth services before AA_UUID existed (it only re-reads them on a new pairing) or
+     * has wireless Android Auto turned off. Say so on screen instead of a "Reactivating" that never
+     * ends (#138, #143, #125).
+     */
+    private fun watchForSilentPhone(device: BluetoothDevice, cycledAt: Long) {
+        scope.launch(Dispatchers.IO + CoroutineName("NativeAa-SilentPhone")) {
+            delay(SILENT_PHONE_AFTER_CYCLE_MS)
+            if (!isRunning || aaChannelOpenedSince(cycledAt) || commManager.isConnected ||
+                isHandshakeInFlight() || isHandoffSettling()) return@launch
+            val name = device.name ?: context.getString(com.andrerinas.openheadunit.R.string.core_your_phone)
+            if (silentPhonesLogged.add(device.address)) {
+                AppLog.w("NativeAA: ${device.name ?: "unnamed"} (${device.address}) is connected by Bluetooth but its Android Auto never " +
+                    "opened the AA channel ${SILENT_PHONE_AFTER_CYCLE_MS / 1000}s after the hands-free cycle. Most likely the phone cached " +
+                    "this car's Bluetooth services before Qonecta Unit was installed: forget the car on the phone and pair again, and " +
+                    "check that wireless Android Auto is on.")
+            }
+            AapService.wirelessStatusText.value =
+                context.getString(com.andrerinas.openheadunit.R.string.core_live_phone_silent_repair, name)
+        }
+    }
+
     fun isHandshakeInFlight(): Boolean =
         NativeHandoffPolicy.isHandshaking(handshakeStartedAt, SystemClock.elapsedRealtime())
 
@@ -490,6 +524,7 @@ class NativeAaHandshakeManager(
                     val socket = aaServerSocket?.accept()
                     if (socket != null) {
                         AppLog.i("NativeAA: Connection accepted from ${socket.remoteDevice.name} (${socket.remoteDevice.address}) on local radio [$localRadioName]")
+                        lastAaChannelOpenedAt = SystemClock.elapsedRealtime()
                         if (refuseWhileBackedOff(socket)) continue
                         // [FIX] Launch handshake in a separate coroutine so the server can accept the next connection!
                         scope.launch(Dispatchers.IO + CoroutineName("NativeAa-Handshake-${socket.remoteDevice.address}")) {
@@ -558,6 +593,7 @@ class NativeAaHandshakeManager(
                     val socket = server.accept()
                     if (socket != null) {
                         AppLog.i("NativeAA: Connection accepted (secondary radio '$serviceName' [$radioName]) from ${socket.remoteDevice.name} (${socket.remoteDevice.address})")
+                        lastAaChannelOpenedAt = SystemClock.elapsedRealtime()
                         if (refuseWhileBackedOff(socket)) continue
                         scope.launch(Dispatchers.IO + CoroutineName("NativeAa-Handshake-${socket.remoteDevice.address}")) {
                             handleHandshake(socket, radioName)
@@ -830,6 +866,7 @@ class NativeAaHandshakeManager(
                 false
             }
             AppLog.i("NativeAA: OEM HEADSET_CLIENT reconnect accepted=$reconnected for $label")
+            if (reconnected) watchForSilentPhone(device, SystemClock.elapsedRealtime())
             reconnected
         }
     }

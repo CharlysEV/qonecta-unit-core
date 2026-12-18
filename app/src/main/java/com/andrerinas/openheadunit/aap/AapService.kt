@@ -327,6 +327,94 @@ class AapService : Service(), UsbReceiver.Listener {
 
     private val commManager get() = App.provide(this).commManager
 
+    /**
+     * Pause from the car (volume knob press, media centre): the C10 sends pause() to our session and
+     * play() on the next press, but only to a session that is still active and paused. Before, a
+     * pause also handed the audio to the car radio and switched the session off, so the second press
+     * went nowhere and the music never came back. Now the session stays active and PAUSED; the car
+     * radio still wins: switching source (stop()), the car taking the audio, or 10 minutes without
+     * resuming hand it over as before.
+     */
+    @Volatile private var carPausedAtMs = 0L
+    private var carPauseTimeoutJob: kotlinx.coroutines.Job? = null
+
+    private fun startCarPause() {
+        carPausedAtMs = SystemClock.elapsedRealtime()
+        AppLog.i("MediaSession: paused from the car - session kept active and PAUSED so the next press resumes")
+        safeMediaSessionCall { it.isActive = true }
+        setCarPausedPlaybackState()
+        carPauseTimeoutJob?.cancel()
+        carPauseTimeoutJob = serviceScope.launch(Dispatchers.Main) {
+            delay(CAR_PAUSE_KEEP_MS)
+            endCarPause("10 min without resuming", yieldToCar = true)
+        }
+    }
+
+    private fun endCarPause(reason: String, yieldToCar: Boolean) {
+        if (carPausedAtMs == 0L) return
+        val heldMs = SystemClock.elapsedRealtime() - carPausedAtMs
+        carPausedAtMs = 0L
+        carPauseTimeoutJob?.cancel()
+        carPauseTimeoutJob = null
+        AppLog.i("MediaSession: car pause ended after ${heldMs / 1000} s ($reason)")
+        if (yieldToCar) {
+            commManager.yieldAudioFocusToExternalPlayer("mediaSession.onPause/$reason")
+            safeMediaSessionCall { it.isActive = false }
+            updateMediaSessionState(false)
+        }
+    }
+
+    private fun setCarPausedPlaybackState() {
+        mediaSessionIsPlaying = false
+        safeMediaSessionCall {
+            it.setPlaybackState(
+                PlaybackStateCompat.Builder()
+                    .setState(PlaybackStateCompat.STATE_PAUSED, lastAaPlaybackPositionMs, 0f)
+                    .setActions(
+                        PlaybackStateCompat.ACTION_PLAY or
+                            PlaybackStateCompat.ACTION_PLAY_PAUSE or
+                            PlaybackStateCompat.ACTION_STOP or
+                            PlaybackStateCompat.ACTION_SKIP_TO_NEXT or
+                            PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS
+                    )
+                    .build()
+            )
+        }
+    }
+
+    /** True while a car pause holds the session: a "not playing" from the phone must not switch it off. */
+    private fun keepCarPausedSession(source: String): Boolean {
+        if (carPausedAtMs == 0L) return false
+        if (commManager.isExternalAudioFocusLost()) {
+            // The car (radio, call, prompt) took the audio: back to the old hand-over.
+            endCarPause("car audio took over ($source)", yieldToCar = false)
+            return false
+        }
+        setCarPausedPlaybackState()
+        return true
+    }
+
+    /**
+     * #150: the car hands its steering-wheel music buttons to the playing app's media session, not to the screen in
+     * front, so «Steering wheel key map» heard nothing. Echo them to that screen (KeymapFragment listens to KeyIntent).
+     */
+    private fun echoKeyToKeymap(event: android.view.KeyEvent) {
+        runCatching {
+            sendBroadcast(Intent(com.andrerinas.openheadunit.contract.KeyIntent.action).apply {
+                putExtra(com.andrerinas.openheadunit.contract.KeyIntent.extraEvent, event)
+                // Only for the key map: the projection must not send this key a second time.
+                putExtra(EXTRA_KEYMAP_ECHO, true)
+                setPackage(packageName)
+            })
+        }
+    }
+
+    private fun echoKeyToKeymap(code: Int) {
+        val now = android.os.SystemClock.uptimeMillis()
+        echoKeyToKeymap(android.view.KeyEvent(now, now, android.view.KeyEvent.ACTION_DOWN, code, 0))
+        echoKeyToKeymap(android.view.KeyEvent(now, now, android.view.KeyEvent.ACTION_UP, code, 0))
+    }
+
     fun updateMediaSessionState(isPlaying: Boolean) {
         mediaSessionIsPlaying = isPlaying
         var actions = PlaybackStateCompat.ACTION_STOP or
@@ -410,7 +498,12 @@ class AapService : Service(), UsbReceiver.Listener {
             )
         }
 
+        if (effectivePlaying) endCarPause("phone playing again", yieldToCar = false)
         if (!App.provide(this).settings.syncMediaSessionWithAaMetadata) return
+        if (!effectivePlaying && keepCarPausedSession("phone status")) {
+            lastAaMediaMetadata?.let { updateMediaNotification(it) }
+            return
+        }
         safeMediaSessionCall { it.isActive = effectivePlaying }
         updateMediaSessionState(effectivePlaying)
         lastAaMediaMetadata?.let { updateMediaNotification(it) }
@@ -856,6 +949,9 @@ class AapService : Service(), UsbReceiver.Listener {
                 nativeAaHandshakeManager?.isHandoffSettling() == true
         }
         wifiDirectManager?.setNativeSessionConnectedProvider { commManager.isConnected }
+        wifiDirectManager?.setPhoneOpenedAaChannelProvider { since ->
+            nativeAaHandshakeManager?.aaChannelOpenedSince(since) ?: true
+        }
         wifiDirectManager?.setNativeGroupInvalidatedListener { nativeAaHandshakeManager?.invalidateCredentials() }
         wifiDirectManager?.setNativeGroupCreationFailedListener {
             if (!suppressAutoRestart && !isDestroying && p2pHotspotFallbackCount < 2) {
@@ -876,7 +972,7 @@ class AapService : Service(), UsbReceiver.Listener {
         if (applyBootLoopGuard()) {
             AppLog.w("AapService: Wireless bring-up paused by the boot-loop guard. USB and the rest of the app are unaffected.")
         } else if (!AutoSearchPolicy.mayAutoStartAndroidAuto(App.provide(this).settings)) {
-            AppLog.i("AapService: favourite projection is CarPlay - not bringing up Android Auto wireless on its own (Connect still starts it).")
+            AppLog.i("AapService: not bringing up Android Auto wireless on its own (CarPlay is the favourite, or automatic connection is off); Connect still starts it.")
         } else {
             initWifiModeWithOptionalWait()
         }
@@ -992,8 +1088,11 @@ class AapService : Service(), UsbReceiver.Listener {
 
         // Link audio focus state changes to our MediaSession state
         commManager.onAudioFocusStateChanged = { isPlaying ->
-            safeMediaSessionCall { it.isActive = isPlaying }
-            updateMediaSessionState(isPlaying)
+            if (isPlaying) endCarPause("phone took the audio again", yieldToCar = false)
+            if (isPlaying || !keepCarPausedSession("focus")) {
+                safeMediaSessionCall { it.isActive = isPlaying }
+                updateMediaSessionState(isPlaying)
+            }
         }
 
         // Start GpsLocationService and NightModeManager sensor tracking
@@ -1069,7 +1168,12 @@ class AapService : Service(), UsbReceiver.Listener {
             )
             setCallback(object : MediaSessionCompat.Callback() {
                 override fun onMediaButtonEvent(mediaButtonEvent: Intent?): Boolean {
-                    if (!commManager.isConnected || commManager.isExternalAudioFocusLost()) return false
+                    mediaButtonEvent?.let { IntentCompat.getParcelableExtra(it, Intent.EXTRA_KEY_EVENT, android.view.KeyEvent::class.java) }
+                        ?.let { echoKeyToKeymap(it) }
+                    if (!commManager.isConnected || commManager.isExternalAudioFocusLost()) {
+                        AppLog.i("MediaButtonEvent: ignored (connected=${commManager.isConnected}, carAudio=${commManager.isExternalAudioFocusLost()})")
+                        return false
+                    }
                     val keyEvent = mediaButtonEvent?.let { IntentCompat.getParcelableExtra(it, Intent.EXTRA_KEY_EVENT, android.view.KeyEvent::class.java) }
 
                     if (keyEvent != null) {
@@ -1096,26 +1200,34 @@ class AapService : Service(), UsbReceiver.Listener {
                 }
 
                 override fun onPause() {
+                    echoKeyToKeymap(android.view.KeyEvent.KEYCODE_MEDIA_PAUSE)
                     AppLog.i("MediaSession: Processing transport control action = KEYCODE_MEDIA_PAUSE")
                     commManager.sendKey(android.view.KeyEvent.KEYCODE_MEDIA_PAUSE, true, null, "transport-control")
                     commManager.sendKey(android.view.KeyEvent.KEYCODE_MEDIA_PAUSE, false, null, "transport-control")
-                    commManager.yieldAudioFocusToExternalPlayer("mediaSession.onPause")
-                    safeMediaSessionCall { it.isActive = false }
-                    updateMediaSessionState(false)
+                    if (commManager.isConnected) {
+                        startCarPause()
+                    } else {
+                        commManager.yieldAudioFocusToExternalPlayer("mediaSession.onPause")
+                        safeMediaSessionCall { it.isActive = false }
+                        updateMediaSessionState(false)
+                    }
                 }
 
                 override fun onPlay() {
+                    echoKeyToKeymap(android.view.KeyEvent.KEYCODE_MEDIA_PLAY)
                     if (!commManager.isConnected) {
                         safeMediaSessionCall { it.isActive = false }
                         updateMediaSessionState(false)
                         return
                     }
                     AppLog.i("MediaSession: Processing transport control action = KEYCODE_MEDIA_PLAY")
+                    endCarPause("play from the car", yieldToCar = false)
                     commManager.sendKey(android.view.KeyEvent.KEYCODE_MEDIA_PLAY, true, null, "transport-control")
                     commManager.sendKey(android.view.KeyEvent.KEYCODE_MEDIA_PLAY, false, null, "transport-control")
                 }
 
                 override fun onSkipToNext() {
+                    echoKeyToKeymap(android.view.KeyEvent.KEYCODE_MEDIA_NEXT)
                     if (!commManager.isConnected || commManager.isExternalAudioFocusLost()) return
                     AppLog.i("MediaSession: Processing transport control action = KEYCODE_MEDIA_NEXT")
                     commManager.sendKey(android.view.KeyEvent.KEYCODE_MEDIA_NEXT, true, null, "transport-control")
@@ -1123,6 +1235,7 @@ class AapService : Service(), UsbReceiver.Listener {
                 }
 
                 override fun onSkipToPrevious() {
+                    echoKeyToKeymap(android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS)
                     if (!commManager.isConnected || commManager.isExternalAudioFocusLost()) return
                     AppLog.i("MediaSession: Processing transport control action = KEYCODE_MEDIA_PREVIOUS")
                     commManager.sendKey(android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS, true, null, "transport-control")
@@ -1131,6 +1244,8 @@ class AapService : Service(), UsbReceiver.Listener {
 
                 override fun onStop() {
                     AppLog.i("MediaSession: Processing transport control action = KEYCODE_MEDIA_STOP")
+                    // Source change in the car's media centre: hand over to the radio as before.
+                    endCarPause("stop from the car", yieldToCar = false)
                     commManager.sendKey(android.view.KeyEvent.KEYCODE_MEDIA_STOP, true, null, "transport-control")
                     commManager.sendKey(android.view.KeyEvent.KEYCODE_MEDIA_STOP, false, null, "transport-control")
                     commManager.yieldAudioFocusToExternalPlayer("mediaSession.onStop")
@@ -1153,6 +1268,7 @@ class AapService : Service(), UsbReceiver.Listener {
         if (isDestroying) return
         isSwitchingToAccessory.set(false)
         releaseWifiLock()
+        endCarPause("disconnected", yieldToCar = false)
 
         // Stop GpsLocationService and NightModeManager sensor tracking
         AppLog.i("AapService: Stopping GpsLocationService and NightModeManager since connection is disconnected")
@@ -1189,8 +1305,9 @@ class AapService : Service(), UsbReceiver.Listener {
             val strategy = settings.helperConnectionStrategy
 
             if (mode == 3) {
-                if (state.isUserExit || suppressAutoRestart || isDestroying) {
-                    AppLog.i("AapService: Native AA stopped without auto-restart (userExit=${state.isUserExit}, suppress=$suppressAutoRestart).")
+                if (!AutoSearchPolicy.mayRearmAfterDrop(
+                        state.isUserExit, suppressAutoRestart || isDestroying, settings.autoConnectWireless)) {
+                    AppLog.i("AapService: Native AA stopped without auto-restart (userExit=${state.isUserExit}, suppress=$suppressAutoRestart, autoConnect=${settings.autoConnectWireless}).")
                     nativeAaHandshakeManager?.stop()
                 } else {
                     // Unexpected disconnect — reset and re-initialize for auto-reconnect.
@@ -3556,6 +3673,7 @@ class AapService : Service(), UsbReceiver.Listener {
     // -------------------------------------------------------------------------
 
     companion object {
+        private const val CAR_PAUSE_KEEP_MS = 10 * 60 * 1000L
         /** Bind attempts before the wireless server gives up and reports the port unusable. */
         private const val BIND_ATTEMPTS = 3
 
@@ -3632,6 +3750,8 @@ class AapService : Service(), UsbReceiver.Listener {
         const val ACTION_DISCONNECT                = "com.andrerinas.openheadunit.ACTION_DISCONNECT"
         const val ACTION_REQUEST_NIGHT_MODE_UPDATE = "com.andrerinas.openheadunit.aap.action.REQUEST_NIGHT_MODE_UPDATE"
         const val ACTION_NIGHT_MODE_CHANGED      = "com.andrerinas.openheadunit.ACTION_NIGHT_MODE_CHANGED"
+        /** Marks the copy of a wheel key sent only so the key map can learn it (#150). */
+        const val EXTRA_KEYMAP_ECHO              = "com.andrerinas.openheadunit.EXTRA_KEYMAP_ECHO"
         const val ACTION_ORIENTATION_CHANGED     = "com.andrerinas.openheadunit.ACTION_ORIENTATION_CHANGED"
         const val ACTION_REFRESH_SENSORS         = "com.andrerinas.openheadunit.aap.action.REFRESH_SENSORS"
         const val ACTION_RESTART_AUDIO           = "com.andrerinas.openheadunit.aap.action.RESTART_AUDIO"

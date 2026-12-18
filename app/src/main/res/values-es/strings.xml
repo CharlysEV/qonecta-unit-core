@@ -1008,4 +1008,8 @@
     <string name="turn_card_info_km">%1$.1f km</string>
     <string name="cluster_usage_access_hint">En el modo Escenario el mapa lateral aparece en todas las tarjetas del cuadro. Permite a Qonecta Unit el «Acceso a datos de uso» para que solo aparezca en la tarjeta del mapa. Si el botón no abre nada, se puede conceder por ADB: appops set com.andrerinas.headunitrevived GET_USAGE_STATS allow</string>
     <string name="cluster_usage_access_grant">Permitir acceso a datos de uso</string>
+
+    <!-- Core 1.1.18: double press = voice assistant (#180) -->
+    <string name="key_double_press_assistant">Comando de voz – doble pulsación</string>
+    <string name="key_double_press_hint">Pulsa una vez la tecla que quieras usar (por ejemplo, el clic de la rueda). Al pulsarla dos veces seguidas se abre el asistente de voz; una pulsación sola sigue haciendo lo de siempre, unos 0,5 s después.</string>
 </resources>

@@ -231,6 +231,15 @@ class Settings(private val context: Context) {
             prefs.edit().putStringSet("key-codes", list.toSet()).apply()
         }
 
+    /**
+     * Physical key whose double press opens the voice assistant (forum #180), or
+     * [android.view.KeyEvent.KEYCODE_UNKNOWN] when off. Kept apart from [keyCodes] so the
+     * physical-to-logical remapping never mistakes it for a mapped action.
+     */
+    var doublePressAssistantKey: Int
+        get() = prefs.getInt("key-double-press-assistant", 0)
+        set(value) { prefs.edit().putInt("key-double-press-assistant", value).apply() }
+
     var exporterLogLevel: LogExporter.LogLevel
         get() = LogExporter.LogLevel.entries.getOrElse(prefs.getInt(KEY_LOG_LEVEL, LogExporter.LogLevel.INFO.ordinal)) { LogExporter.LogLevel.INFO }
         set(value) { prefs.edit().putInt(KEY_LOG_LEVEL, value.ordinal).apply() }
@@ -396,6 +405,15 @@ class Settings(private val context: Context) {
     var experimentalCarMicEnabled: Boolean
         get() = prefs.getBoolean(KEY_EXPERIMENTAL_CAR_MIC, false)
         set(value) { prefs.edit().putBoolean(KEY_EXPERIMENTAL_CAR_MIC, value).apply() }
+
+    /**
+     * CarPlay uses the car's microphone for calls unless the user turns it off. Kept apart from
+     * [experimentalCarMicEnabled] (Android Auto), which stays off by default: in CarPlay the
+     * iPhone expects the head unit to capture the voice, so without it callers may not hear you.
+     */
+    var carPlayCarMicEnabled: Boolean
+        get() = prefs.getBoolean(KEY_CARPLAY_CAR_MIC, true)
+        set(value) { prefs.edit().putBoolean(KEY_CARPLAY_CAR_MIC, value).apply() }
 
     // Ancho del panel en % de la pantalla: 30, acotado entre 20 y 40 (ExtendedLayout). Sin interfaz en la v1.
     var extendedPanelPercent: Int
@@ -755,6 +773,11 @@ class Settings(private val context: Context) {
         get() = prefs.getBoolean("auto-connect-last-session", true)
         set(value) { prefs.edit().putBoolean("auto-connect-last-session", value).apply() }
 
+    /** #192: off, wireless Android Auto waits for Connect instead of starting with the car or the phone. */
+    var autoConnectWireless: Boolean
+        get() = prefs.getBoolean("qu-auto-connect-wireless", true)
+        set(value) { prefs.edit().putBoolean("qu-auto-connect-wireless", value).apply() }
+
     var autoConnectSingleUsbDevice: Boolean
         get() = prefs.getBoolean("auto-connect-single-usb", true)
         set(value) { prefs.edit().putBoolean("auto-connect-single-usb", value).apply() }
@@ -799,6 +822,14 @@ class Settings(private val context: Context) {
     val displayRefreshRate: Float
         get() = (context.getSystemService(Context.WINDOW_SERVICE) as android.view.WindowManager)
             .defaultDisplay.refreshRate
+
+    /**
+     * Music cushion on wireless Android Auto chosen by the driver (#143), in ms; -1 = Auto (2 s, 2.4 s while the
+     * Wi‑Fi coexistence warning is up). Less cushion = the music answers sooner, more = fewer dropouts.
+     */
+    var wirelessMediaCushionMs: Int
+        get() = prefs.getInt("wireless-media-cushion-ms", -1)
+        set(value) { prefs.edit().putInt("wireless-media-cushion-ms", value).apply() }
 
     var staticAudioFocus: Boolean
         get() = prefs.getBoolean("static-audio-focus", false)
@@ -1365,6 +1396,7 @@ class Settings(private val context: Context) {
         private const val KEY_AUTO_START_ON_USB = "auto-start-on-usb"
         const val KEY_SCREEN_ORIENTATION = "screen-orientation"
         const val KEY_EXPERIMENTAL_CAR_MIC = "qu-experimental-car-mic"
+        const val KEY_CARPLAY_CAR_MIC = "qu-carplay-car-mic"
         private const val KEY_LISTEN_FOR_USB_DEVICES = "listen-for-usb-devices"
         private const val KEY_AUTO_START_BT_MAC = "auto-start-bt-mac"
         private const val KEY_AUTO_START_BT_MACS = "auto-start-bt-macs"

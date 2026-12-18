@@ -26,8 +26,19 @@ object AutoSearchPolicy {
     fun mayAutoStartCarPlay(startupScreen: String, lastHomeProtocol: String): Boolean =
         autoTarget(startupScreen, lastHomeProtocol) == CARPLAY
 
+    /** #192: with «connect on its own» off, wireless Android Auto only starts from Connect. */
+    fun mayAutoStartAndroidAuto(startupScreen: String, lastHomeProtocol: String, autoConnectWireless: Boolean): Boolean =
+        autoConnectWireless && mayAutoStartAndroidAuto(startupScreen, lastHomeProtocol)
+
+    /**
+     * Whether a session that dropped on its own may listen for the phone again. Off it may not: the
+     * car can stay asleep with the app alive, and the phone would be picked up on the next drive.
+     */
+    fun mayRearmAfterDrop(isUserExit: Boolean, suppressed: Boolean, autoConnectWireless: Boolean): Boolean =
+        !isUserExit && !suppressed && autoConnectWireless
+
     fun mayAutoStartAndroidAuto(settings: Settings): Boolean =
-        mayAutoStartAndroidAuto(settings.homeStartupScreen, settings.lastHomeProtocol)
+        mayAutoStartAndroidAuto(settings.homeStartupScreen, settings.lastHomeProtocol, settings.autoConnectWireless)
 
     fun mayAutoStartCarPlay(settings: Settings): Boolean =
         mayAutoStartCarPlay(settings.homeStartupScreen, settings.lastHomeProtocol)

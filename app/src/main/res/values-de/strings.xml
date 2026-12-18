@@ -887,4 +887,8 @@
         <item>Volkswagen</item>
         <item>Volvo</item>
     </string-array>
+
+    <!-- Core 1.1.18: double press = voice assistant (#180) -->
+    <string name="key_double_press_assistant">Sprachbefehl – Doppeldruck</string>
+    <string name="key_double_press_hint">Drücke einmal die gewünschte Taste (zum Beispiel den Klick des Rads). Zweimal schnell gedrückt öffnet sie den Sprachassistenten; ein einzelner Druck behält seine normale Funktion, etwa 0,5 s später.</string>
 </resources>

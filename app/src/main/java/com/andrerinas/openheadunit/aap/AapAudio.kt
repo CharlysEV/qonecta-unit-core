@@ -73,6 +73,16 @@ internal class AapAudio(
         unduckMedia()
     }
 
+    /** #143: la app baja la música al empezar la voz, hasta que llega la música que ya bajó el móvil. */
+    @Volatile private var guidanceDuck = false
+    @Volatile private var systemCanDuck = false
+    @Volatile private var lastSpeechPacketMs = 0L
+    private val guidanceUnduckRunnable = Runnable {
+        if (!guidanceDuck) return@Runnable
+        guidanceDuck = false
+        if (!softTransientDuck && !systemCanDuck) unduckMedia()
+    }
+
     private fun abandonCurrentFocusLocked() {
         currentFocusGainType = AudioManager.AUDIOFOCUS_NONE
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -128,9 +138,11 @@ internal class AapAudio(
                         onTransientLossFromCar(focusChange)
                     }
                     AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                        systemCanDuck = true
                         duckMedia()
                     }
                     AudioManager.AUDIOFOCUS_GAIN -> {
+                        systemCanDuck = false
                         softTransientDuck = false
                         focusHandler.removeCallbacks(softDuckCheck)
                         unduckMedia()
@@ -363,6 +375,10 @@ internal class AapAudio(
     fun releaseAllFocus() {
         AppLog.i("AapAudio: Releasing all audio focus.")
         handler.removeCallbacks(unduckRunnable)
+        handler.removeCallbacks(guidanceUnduckRunnable)
+        guidanceDuck = false
+        systemCanDuck = false
+        lastSpeechPacketMs = 0L
         isDucked = false
         synchronized(activeAudioChannels) { activeAudioChannels.clear() }
         // The latch is a property of one connection, not of the head unit: re-arm it so a session
@@ -414,15 +430,18 @@ internal class AapAudio(
         }
         val isWireless = isWirelessProvider()
         val coexActive = AapService.wifiCoexistenceWarning.value != null
+        val cushionMs = settings.wirelessMediaCushionMs
         val minBufferMs = mediaMinBufferDurationMs(
             channel = channel,
             isWireless = isWireless,
             coexistenceWarningActive = coexActive,
+            userCushionMs = cushionMs,
         )
         val preRollMs = mediaPreRollDurationMs(
             channel = channel,
             isWireless = isWireless,
             coexistenceWarningActive = coexActive,
+            userCushionMs = cushionMs,
         )
         val effectiveQueueCapacity = if (channel == Channel.ID_AUD && isWireless && audioQueueCapacity > 0) {
             maxOf(audioQueueCapacity, WIRELESS_MEDIA_MIN_QUEUE_CAPACITY)
@@ -547,7 +566,26 @@ internal class AapAudio(
             duckMedia()
             handler.removeCallbacks(unduckRunnable)
             handler.postDelayed(unduckRunnable, UNDUCK_DELAY_MS)
+        } else if (channel == Channel.ID_AU1 || channel == Channel.ID_AU2) {
+            duckAheadOfPhone(channel)
         }
+    }
+
+    private fun duckAheadOfPhone(speechChannel: Int) {
+        val now = SystemClock.elapsedRealtime()
+        val newUtterance = GuidanceDuckPolicy.isNewUtterance(now, lastSpeechPacketMs)
+        lastSpeechPacketMs = now
+        if (!newUtterance) return
+        val lead = GuidanceDuckPolicy.leadMs(
+            mediaPendingMs = audioDecoder.getTrack(Channel.ID_AUD)?.pendingPlaybackMs() ?: -1,
+            speechPendingMs = audioDecoder.getTrack(speechChannel)?.pendingPlaybackMs() ?: -1,
+        )
+        if (lead <= 0) return
+        AppLog.i("AapAudio: ${Channel.name(speechChannel)} speaks ${lead}ms ahead of the buffered music - ducking it here until the phone's ducked music arrives")
+        guidanceDuck = true
+        duckMedia()
+        handler.removeCallbacks(guidanceUnduckRunnable)
+        handler.postDelayed(guidanceUnduckRunnable, lead.toLong())
     }
 
     fun updateGains() {
@@ -599,12 +637,18 @@ internal class AapAudio(
         internal const val WIRELESS_COEX_MEDIA_PREROLL_MS = 2400
         internal const val WIRELESS_MEDIA_MIN_QUEUE_CAPACITY = 240
 
+        /** Steps of the "Wi‑Fi music cushion" bar in Settings (ms); -1 = Auto. */
+        val WIRELESS_CUSHION_STEPS_MS = listOf(-1, 0, 500, 1000, 1500, 2000, 3000)
+
         internal fun mediaMinBufferDurationMs(
             channel: Int,
             isWireless: Boolean,
             coexistenceWarningActive: Boolean,
+            userCushionMs: Int = -1,
         ): Int {
             if (channel != Channel.ID_AUD || !isWireless) return 0
+            // The track holds twice the cushion, as with the automatic values.
+            if (userCushionMs >= 0) return userCushionMs * 2
             return if (coexistenceWarningActive) WIRELESS_COEX_MEDIA_MIN_BUFFER_MS else WIRELESS_MEDIA_MIN_BUFFER_MS
         }
 
@@ -612,8 +656,10 @@ internal class AapAudio(
             channel: Int,
             isWireless: Boolean,
             coexistenceWarningActive: Boolean,
+            userCushionMs: Int = -1,
         ): Int {
             if (channel != Channel.ID_AUD || !isWireless) return 0
+            if (userCushionMs >= 0) return userCushionMs
             return if (coexistenceWarningActive) WIRELESS_COEX_MEDIA_PREROLL_MS else WIRELESS_MEDIA_PREROLL_MS
         }
     }

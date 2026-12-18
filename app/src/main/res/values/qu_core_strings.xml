@@ -412,4 +412,18 @@
     <string name="qu_set_sim_iphone">Simulate iPhone (CarPlay video test)</string>
     <string name="qu_set_hub_qr_title">Qonecta Hub Portal</string>
     <string name="qu_set_hub_qr_sub">Downloads, betas &amp; releases</string>
+
+    <!-- Core 1.1.18: ported from Unit+ (AA/CarPlay fixes) -->
+    <string name="cp_stage_usb_unstable">Your iPhone drops off USB after a few seconds. Unlock it and try another cable or port.</string>
+    <string name="core_live_phone_silent_repair">%1$s is connected by Bluetooth, but its Android Auto is not answering. Do this once: on the phone, forget this car in Bluetooth and pair it again with Qonecta Unit open. Also check that wireless Android Auto is on in the phone\'s Android Auto settings.</string>
+    <string name="qu_set_wifi_cushion">Wi‑Fi music cushion</string>
+    <string name="qu_set_wifi_cushion_hint">Seconds of music held in reserve on wireless Android Auto. More = fewer dropouts; less = music reacts sooner (pause, skip, navigation voice). Auto keeps 2 s.</string>
+    <string name="qu_set_wifi_cushion_auto">Auto</string>
+    <string name="qu_set_aa_auto_wifi_title">Connect wireless Android Auto automatically</string>
+    <string name="qu_set_aa_auto_wifi_desc">Off, the phone stays on the car\'s Bluetooth and Android Auto only starts when you tap Connect. If the link drops, tap Connect again.</string>
+    <string name="qx_mic_denied">Microphone permission denied</string>
+    <string name="qx_mic_carplay_title">Car microphone in CarPlay</string>
+    <string name="qx_mic_carplay_desc">So people hear you on CarPlay calls. On by default; needs reconnecting CarPlay.</string>
+    <string name="qc_mic_aa_title">Car microphone in Android Auto (VOICE_COMMUNICATION)</string>
+    <string name="qc_mic_aa_desc">Tested on the Leapmotor C10 (16 kHz mono, works with “Hey Leapmotor” and BT hands-free). Off by default; needs reconnecting Android Auto. CarPlay has its own switch below.</string>
 </resources>

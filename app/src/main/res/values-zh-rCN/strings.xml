@@ -999,4 +999,8 @@
     <string name="turn_card_info_km">%1$.1f公里</string>
     <string name="cluster_usage_access_hint">在“场景”主题下，侧边小地图会出现在仪表的每个卡片上。为 Qonecta Unit 开启“使用情况访问权限”后，地图只在地图卡片上显示。如果按钮无法打开设置，可通过 ADB 授权：appops set com.andrerinas.headunitrevived GET_USAGE_STATS allow</string>
     <string name="cluster_usage_access_grant">开启使用情况访问权限</string>
+
+    <!-- Core 1.1.18: double press = voice assistant (#180) -->
+    <string name="key_double_press_assistant">语音指令 – 双击</string>
+    <string name="key_double_press_hint">按一次要使用的按键（例如滚轮按下）。快速按两次将打开语音助手；单按仍保留原有功能，约 0.5 秒后生效。</string>
 </resources>

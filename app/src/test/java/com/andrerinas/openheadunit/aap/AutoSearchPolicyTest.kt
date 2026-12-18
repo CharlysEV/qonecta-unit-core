@@ -28,4 +28,20 @@ class AutoSearchPolicyTest {
         assertTrue(AutoSearchPolicy.mayAutoStartAndroidAuto("car", "aa"))
         assertTrue(AutoSearchPolicy.mayAutoStartCarPlay("car", "carplay"))
     }
+
+    /** #192: the phone stays on the car's Bluetooth until Connect is tapped. */
+    @Test
+    fun `automatic connection off keeps wireless Android Auto down`() {
+        assertFalse(AutoSearchPolicy.mayAutoStartAndroidAuto("aa", "aa", autoConnectWireless = false))
+        assertTrue(AutoSearchPolicy.mayAutoStartAndroidAuto("aa", "aa", autoConnectWireless = true))
+        assertFalse(AutoSearchPolicy.mayAutoStartAndroidAuto("carplay", "aa", autoConnectWireless = true))
+    }
+
+    @Test
+    fun `a dropped session listens again only with automatic connection on`() {
+        assertTrue(AutoSearchPolicy.mayRearmAfterDrop(isUserExit = false, suppressed = false, autoConnectWireless = true))
+        assertFalse(AutoSearchPolicy.mayRearmAfterDrop(isUserExit = false, suppressed = false, autoConnectWireless = false))
+        assertFalse(AutoSearchPolicy.mayRearmAfterDrop(isUserExit = true, suppressed = false, autoConnectWireless = true))
+        assertFalse(AutoSearchPolicy.mayRearmAfterDrop(isUserExit = false, suppressed = true, autoConnectWireless = true))
+    }
 }

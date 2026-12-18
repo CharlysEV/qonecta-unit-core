@@ -1052,4 +1052,8 @@
     <string name="turn_card_info_km">%1$.1f km</string>
     <string name="cluster_usage_access_hint">In Scenario the side map shows on every cluster card. Allow Usage access for Qonecta Unit so it shows only on the map card. If the button opens nothing, it can be granted over ADB: appops set com.andrerinas.headunitrevived GET_USAGE_STATS allow</string>
     <string name="cluster_usage_access_grant">Allow Usage access</string>
+
+    <!-- Core 1.1.18: double press = voice assistant (#180) -->
+    <string name="key_double_press_assistant">Voice Command – double press</string>
+    <string name="key_double_press_hint">Press once the key to use (for example the wheel click). Pressing it twice quickly opens the voice assistant; a single press keeps its usual job, about 0.5 s later.</string>
 </resources>

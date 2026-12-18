@@ -70,17 +70,19 @@ object KeyDebouncePolicy {
         isPress: Boolean,
         downTime: Long?,
         isMediaKey: Boolean,
-        now: Long
+        now: Long,
+        /** Overrides the duplicate window; the double-press key needs a shorter one (forum #180). */
+        windowMs: Long? = null
     ): Result {
         // A synthetic KeyEvent built from (action, code) alone carries a zero downTime, and every
         // press would then look like a redelivery of the last one. No identity is better than a
         // constant one.
         val id = downTime?.takeIf { it > 0L }
 
-        return if (isPress) decidePress(state, id, isMediaKey, now) else decideRelease(state)
+        return if (isPress) decidePress(state, id, isMediaKey, now, windowMs) else decideRelease(state)
     }
 
-    private fun decidePress(state: KeyState, id: Long?, isMediaKey: Boolean, now: Long): Result {
+    private fun decidePress(state: KeyState, id: Long?, isMediaKey: Boolean, now: Long, windowMs: Long?): Result {
         val last = state.lastForwardedDownTime
         if (id != null && last != null && id == last) {
             // Same physical press, arriving by another route. Nothing about the state changes: the
@@ -117,7 +119,7 @@ object KeyDebouncePolicy {
 
         val lastPressAt = state.lastForwardedPressAt
         if (!identityProvesNewPress && lastPressAt != null) {
-            val window = if (isMediaKey) MEDIA_WINDOW_MS else DEFAULT_WINDOW_MS
+            val window = windowMs ?: if (isMediaKey) MEDIA_WINDOW_MS else DEFAULT_WINDOW_MS
             val since = now - lastPressAt
             if (since < window) {
                 // Drop the click as a unit. Marking the key down here — as the original code did

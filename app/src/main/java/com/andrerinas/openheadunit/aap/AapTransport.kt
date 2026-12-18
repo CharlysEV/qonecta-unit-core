@@ -467,7 +467,7 @@ class AapTransport(
 
     init {
         micRecorder.listener = this
-        aapAudio = AapAudio(audioDecoder, audioManager, settings, context).apply {
+        aapAudio = AapAudio(audioDecoder, audioManager, settings, context, isWirelessProvider = { isWireless }).apply {
             onExternalAudioFocusLost = {
                 notifyExternalAudioFocusLoss()
             }

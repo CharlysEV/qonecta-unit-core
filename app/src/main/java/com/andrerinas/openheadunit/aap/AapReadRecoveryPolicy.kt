@@ -99,4 +99,28 @@ object AapReadRecoveryPolicy {
         bytesRead == END_OF_STREAM -> Outcome.DISCONNECT_EOF
         else -> Outcome.DISCONNECT_DESYNC
     }
+
+    /** Messages in a row that fail to decode before the stream is declared out of step. */
+    const val MAX_UNDECODABLE_IN_A_ROW = 3
+
+    /**
+     * Counts messages that arrived whole but could not be decoded (`WRONG FLAG`, `SSL Decrypt failed`).
+     *
+     * The USB reader only gave up on a length outside its buffer, so garbage with a plausible length
+     * was read on and on: a reporter's Huawei logged 42 `SSL Decrypt failed` over about 12 s of frozen
+     * picture until the phone itself reset USB, and that reset left it in "charge only" until it was
+     * unlocked by hand (#124). Once one record fails to unwrap the TLS sequence is behind for good (see
+     * AapRead.Base.shouldDropForFaultInjection), so nothing later decodes; a few in a row is proof.
+     */
+    class UndecodableRun(private val limit: Int = MAX_UNDECODABLE_IN_A_ROW) {
+        private var inARow = 0
+
+        /** Records one message; true when the stream should be dropped and reconnected. */
+        fun record(decoded: Boolean): Boolean {
+            inARow = if (decoded) 0 else inARow + 1
+            return inARow >= limit
+        }
+
+        val count: Int get() = inARow
+    }
 }

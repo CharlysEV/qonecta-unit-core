@@ -35,6 +35,11 @@ class App : Application() {
         MultiDex.install(this)
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_RUNNING_LOW) com.andrerinas.openheadunit.utils.SystemHealthLog.onTrimMemory(this, level)
+    }
+
     override fun onCreate() {
         super.onCreate()
         instance = this
@@ -49,6 +54,7 @@ class App : Application() {
         if (isUserUnlocked()) {
             val settings = Settings(this)
             AppLog.init(settings, this)
+            com.andrerinas.openheadunit.utils.SystemHealthLog.start(this)
 
             // Core safe mode: keep all boot/background auto-start flags disabled.
             Settings.syncAutoStartOnBootToDeviceStorage(this, false)

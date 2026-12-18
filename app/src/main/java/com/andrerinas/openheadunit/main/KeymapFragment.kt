@@ -39,6 +39,11 @@ class KeymapFragment : Fragment(), MainActivity.KeyListener {
 
     data class KeymapItem(val nameResId: Int, val keyCode: Int)
 
+    companion object {
+        /** UI-only id of the "double press = voice assistant" row (forum #180); saved apart. */
+        const val DOUBLE_PRESS_ASSISTANT_ITEM = -2
+    }
+
     private val keyList = listOf(
         KeymapItem(R.string.key_soft_left, KeyEvent.KEYCODE_SOFT_LEFT),
         KeymapItem(R.string.key_soft_right, KeyEvent.KEYCODE_SOFT_RIGHT),
@@ -54,6 +59,7 @@ class KeymapFragment : Fragment(), MainActivity.KeyListener {
         KeymapItem(R.string.key_media_next, KeyEvent.KEYCODE_MEDIA_NEXT),
         KeymapItem(R.string.key_media_prev, KeyEvent.KEYCODE_MEDIA_PREVIOUS),
         KeymapItem(R.string.key_search, KeyEvent.KEYCODE_SEARCH),
+        KeymapItem(R.string.key_double_press_assistant, DOUBLE_PRESS_ASSISTANT_ITEM),
         KeymapItem(R.string.key_call, KeyEvent.KEYCODE_CALL),
         KeymapItem(R.string.key_endcall, KeyEvent.KEYCODE_ENDCALL),
         KeymapItem(R.string.key_music, KeyEvent.KEYCODE_MUSIC),
@@ -107,6 +113,7 @@ class KeymapFragment : Fragment(), MainActivity.KeyListener {
         val resetButton = resetItem.actionView?.findViewById<MaterialButton>(R.id.reset_button_widget)
         resetButton?.setOnClickListener {
             settings.keyCodes = mutableMapOf()
+            settings.doublePressAssistantKey = KeyEvent.KEYCODE_UNKNOWN
             adapter.updateCodes(settings.keyCodes)
             Toast.makeText(requireContext(), getString(R.string.key_mappings_reset), Toast.LENGTH_SHORT).show()
         }
@@ -119,7 +126,8 @@ class KeymapFragment : Fragment(), MainActivity.KeyListener {
         // Using MaterialAlertDialogBuilder with DarkAlertDialog style for consistency and compatibility
         assignDialog = MaterialAlertDialogBuilder(requireContext(), R.style.DarkAlertDialog)
             .setTitle(name)
-            .setMessage(getString(R.string.press_key_to_assign, name))
+            .setMessage(if (item.keyCode == DOUBLE_PRESS_ASSISTANT_ITEM) getString(R.string.key_double_press_hint)
+                else getString(R.string.press_key_to_assign, name))
             .setNegativeButton(R.string.cancel) { dialog, _ ->
                 assignTargetCode = KeyEvent.KEYCODE_UNKNOWN
                 dialog.dismiss()
@@ -226,11 +234,15 @@ class KeymapFragment : Fragment(), MainActivity.KeyListener {
             // Only finalize assignment on ACTION_UP to avoid accidental multiple mappings
             if (event.action == KeyEvent.ACTION_UP) {
                 val codesMap = settings.keyCodes
-                
-                // Map: Logical (AA) -> Physical (HW)
-                codesMap[assignTargetCode] = keyCode
-                
-                settings.keyCodes = codesMap
+
+                if (assignTargetCode == DOUBLE_PRESS_ASSISTANT_ITEM) {
+                    // Saved apart from the Logical -> Physical map: see Settings.doublePressAssistantKey.
+                    settings.doublePressAssistantKey = keyCode
+                } else {
+                    // Map: Logical (AA) -> Physical (HW)
+                    codesMap[assignTargetCode] = keyCode
+                    settings.keyCodes = codesMap
+                }
                 adapter.updateCodes(codesMap)
                 
                 val targetName = getString(keyList.find { it.keyCode == assignTargetCode }?.nameResId ?: R.string.keymap)
@@ -265,7 +277,9 @@ class KeymapFragment : Fragment(), MainActivity.KeyListener {
             holder.nameText.text = getString(item.nameResId)
             
             // Map: Logical -> Physical
-            val physicalKey = codesMap[item.keyCode]
+            val physicalKey = if (item.keyCode == DOUBLE_PRESS_ASSISTANT_ITEM) {
+                settings.doublePressAssistantKey.takeIf { it != KeyEvent.KEYCODE_UNKNOWN }
+            } else codesMap[item.keyCode]
             
             if (physicalKey != null) {
                 holder.valueText.text = KeyEvent.keyCodeToString(physicalKey).replace("KEYCODE_", "")

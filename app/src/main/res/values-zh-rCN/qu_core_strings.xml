@@ -412,4 +412,18 @@
     <string name="qu_set_sim_iphone">模拟 iPhone（CarPlay 视频测试）</string>
     <string name="qu_set_hub_qr_title">Qonecta Hub 门户</string>
     <string name="qu_set_hub_qr_sub">下载、测试版与版本发布</string>
+
+    <!-- Core 1.1.18: ported from Unit+ (AA/CarPlay fixes) -->
+    <string name="cp_stage_usb_unstable">iPhone 连接几秒后就从 USB 断开。请解锁 iPhone，并更换数据线或接口。</string>
+    <string name="core_live_phone_silent_repair">%1$s 已通过蓝牙连接，但其 Android Auto 没有响应。只需操作一次：在手机的蓝牙中忘记这辆车，然后在 Qonecta Unit 打开的情况下重新配对。另请在手机的 Android Auto 设置中确认已开启无线 Android Auto。</string>
+    <string name="qu_set_wifi_cushion">Wi‑Fi 音乐缓冲</string>
+    <string name="qu_set_wifi_cushion_hint">无线 Android Auto 预留的音乐秒数。越多越不易断音；越少音乐响应越快（暂停、切歌、导航语音）。自动为 2 秒。</string>
+    <string name="qu_set_wifi_cushion_auto">自动</string>
+    <string name="qu_set_aa_auto_wifi_title">自动连接无线 Android Auto</string>
+    <string name="qu_set_aa_auto_wifi_desc">关闭后，手机仅保持车载蓝牙连接，只有点击“连接”时才会启动 Android Auto。如果连接中断，请再次点击“连接”。</string>
+    <string name="qx_mic_denied">麦克风权限被拒绝</string>
+    <string name="qx_mic_carplay_title">CarPlay 使用车载麦克风</string>
+    <string name="qx_mic_carplay_desc">让对方在 CarPlay 通话中听到你的声音。默认开启；需要重新连接 CarPlay。</string>
+    <string name="qc_mic_aa_title">Android Auto 使用车载麦克风 (VOICE_COMMUNICATION)</string>
+    <string name="qc_mic_aa_desc">已在零跑 C10 上验证（16 kHz 单声道，兼容“Hey Leapmotor”和蓝牙免提）。默认关闭；需重新连接 Android Auto。CarPlay 在下方有单独的开关。</string>
 </resources>

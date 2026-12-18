@@ -412,4 +412,18 @@
     <string name="qu_set_sim_iphone">Simular iPhone (Demo de vídeo CarPlay)</string>
     <string name="qu_set_hub_qr_title">Portal Qonecta Hub</string>
     <string name="qu_set_hub_qr_sub">Descargas, betas y novedades</string>
+
+    <!-- Core 1.1.18: ported from Unit+ (AA/CarPlay fixes) -->
+    <string name="cp_stage_usb_unstable">El iPhone se desconecta del USB a los pocos segundos. Desbloquéalo y prueba otro cable o puerto.</string>
+    <string name="core_live_phone_silent_repair">%1$s está conectado por Bluetooth, pero su Android Auto no responde. Hazlo una sola vez: en el móvil, olvida este coche en Bluetooth y vuelve a vincularlo con Qonecta Unit abierta. Comprueba también que Android Auto inalámbrico está activado en los ajustes de Android Auto del móvil.</string>
+    <string name="qu_set_wifi_cushion">Colchón de la música por Wi‑Fi</string>
+    <string name="qu_set_wifi_cushion_hint">Segundos de música guardados de reserva en Android Auto inalámbrico. Más = menos cortes; menos = la música responde antes (pausa, saltar, voz del navegador). Auto deja 2 s.</string>
+    <string name="qu_set_wifi_cushion_auto">Auto</string>
+    <string name="qu_set_aa_auto_wifi_title">Conexión automática de Android Auto sin cable</string>
+    <string name="qu_set_aa_auto_wifi_desc">Apagado, el móvil se queda con el Bluetooth del coche y Android Auto solo arranca cuando pulsas Conectar. Si se corta, vuelve a pulsar Conectar.</string>
+    <string name="qx_mic_denied">Permiso de micrófono denegado</string>
+    <string name="qx_mic_carplay_title">Micrófono del coche en CarPlay</string>
+    <string name="qx_mic_carplay_desc">Para que te oigan en las llamadas de CarPlay. Activado de serie; requiere reconectar CarPlay.</string>
+    <string name="qc_mic_aa_title">Micrófono del coche en Android Auto (VOICE_COMMUNICATION)</string>
+    <string name="qc_mic_aa_desc">Validado en Leapmotor C10 (16 kHz mono, compatible con «Hey Leapmotor» y manos libres BT). Desactivado por defecto; requiere reconectar Android Auto. CarPlay tiene su propio interruptor justo debajo.</string>
 </resources>

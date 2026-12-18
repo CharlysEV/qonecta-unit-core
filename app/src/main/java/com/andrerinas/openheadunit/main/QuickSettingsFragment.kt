@@ -214,6 +214,23 @@ class QuickSettingsFragment : DialogFragment() {
             }
         ))
 
+        // #150: the wheel key map only sees the wheel's music keys while Android Auto is connected and playing, and from
+        // here (the only settings reachable during the projection) there was no way to open it.
+        items.add(SettingItem.SettingEntry(
+            stableId = "wheelKeymap",
+            nameResId = R.string.qu_set_keymap_btn,
+            value = getString(R.string.keymap_description),
+            onClick = {
+                runCatching {
+                    startActivity(
+                        Intent(requireContext(), SettingsActivity::class.java)
+                            .putExtra(SettingsActivity.EXTRA_DESTINATION, R.id.keymapFragment)
+                    )
+                }.onFailure { AppLog.e("QuickSettings: could not open the wheel key map: ${it.message}") }
+                dismiss()
+            }
+        ))
+
         items.add(SettingItem.SettingEntry(
             stableId = "exportLogs",
             nameResId = R.string.export_logs,

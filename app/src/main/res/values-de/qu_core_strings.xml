@@ -410,4 +410,18 @@
     <string name="qu_set_sim_iphone">iPhone simulieren (CarPlay-Videodemo)</string>
     <string name="qu_set_hub_qr_title">Qonecta Hub Portal</string>
     <string name="qu_set_hub_qr_sub">Downloads, Betas &amp; Releases</string>
+
+    <!-- Core 1.1.18: ported from Unit+ (AA/CarPlay fixes) -->
+    <string name="cp_stage_usb_unstable">Das iPhone trennt sich nach wenigen Sekunden vom USB. Entsperre es und probiere ein anderes Kabel oder einen anderen Anschluss.</string>
+    <string name="core_live_phone_silent_repair">%1$s ist per Bluetooth verbunden, aber sein Android Auto antwortet nicht. Einmalig: Auf dem Handy dieses Auto in Bluetooth entfernen und bei geöffnetem Qonecta Unit neu koppeln. Prüfe außerdem, ob kabelloses Android Auto in den Android-Auto-Einstellungen des Handys aktiviert ist.</string>
+    <string name="qu_set_wifi_cushion">Musikpuffer über WLAN</string>
+    <string name="qu_set_wifi_cushion_hint">Sekunden Musik als Reserve bei kabellosem Android Auto. Mehr = weniger Aussetzer; weniger = Musik reagiert schneller (Pause, Weiter, Navigationsansage). Auto lässt 2 s.</string>
+    <string name="qu_set_wifi_cushion_auto">Auto</string>
+    <string name="qu_set_aa_auto_wifi_title">Kabelloses Android Auto automatisch verbinden</string>
+    <string name="qu_set_aa_auto_wifi_desc">Aus: Das Handy bleibt am Bluetooth des Autos und Android Auto startet nur, wenn du auf Verbinden tippst. Bricht die Verbindung ab, tippe erneut auf Verbinden.</string>
+    <string name="qx_mic_denied">Mikrofonberechtigung verweigert</string>
+    <string name="qx_mic_carplay_title">Automikrofon in CarPlay</string>
+    <string name="qx_mic_carplay_desc">Damit man dich bei CarPlay-Anrufen hört. Standardmäßig an; CarPlay danach neu verbinden.</string>
+    <string name="qc_mic_aa_title">Automikrofon in Android Auto (VOICE_COMMUNICATION)</string>
+    <string name="qc_mic_aa_desc">Getestet im Leapmotor C10 (16 kHz mono, funktioniert mit „Hey Leapmotor“ und BT-Freisprechen). Standardmäßig aus; Android Auto muss neu verbunden werden. CarPlay hat darunter einen eigenen Schalter.</string>
 </resources>

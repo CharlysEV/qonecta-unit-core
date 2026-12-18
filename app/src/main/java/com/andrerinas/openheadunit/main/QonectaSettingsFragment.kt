@@ -142,6 +142,16 @@ class QonectaSettingsFragment : Fragment() {
         }
     }
 
+    /** Only asks for RECORD_AUDIO; CarPlay also asks on its own at start if it is still missing. */
+    private val carPlayMicPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (!isAdded) return@registerForActivityResult
+        if (!granted) {
+            Toast.makeText(requireContext(), getString(R.string.qx_mic_denied), Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private val experimentalMicPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -964,6 +974,17 @@ class QonectaSettingsFragment : Fragment() {
                 flashSaved()
             }
             addDivider(card)
+            // #192: off, wireless Android Auto waits for Connect.
+            addSwitchRow(
+                card,
+                title = getString(R.string.qu_set_aa_auto_wifi_title),
+                subtitle = getString(R.string.qu_set_aa_auto_wifi_desc),
+                checked = settings.autoConnectWireless,
+            ) { checked ->
+                settings.autoConnectWireless = checked
+                flashSaved()
+            }
+            addDivider(card)
             addSwitchRow(
                 card,
                 title = getString(R.string.qu_set_cp_auto_title),
@@ -1237,6 +1258,25 @@ class QonectaSettingsFragment : Fragment() {
                 flashSaved(reconnectNeeded = true)
             }
             addDivider(card)
+            // #143: the driver picks how much music is held in reserve on wireless AA.
+            val cushionSteps = com.andrerinas.openheadunit.aap.AapAudio.WIRELESS_CUSHION_STEPS_MS
+            addSegmentedRow(
+                card,
+                title = getString(R.string.qu_set_wifi_cushion),
+                subtitle = getString(R.string.qu_set_wifi_cushion_hint),
+                options = cushionSteps.map { ms ->
+                    when {
+                        ms < 0 -> getString(R.string.qu_set_wifi_cushion_auto)
+                        ms == 0 -> "0"
+                        else -> java.text.DecimalFormat("0.#").format(ms / 1000.0) + " s"
+                    }
+                },
+                selectedIndex = cushionSteps.indexOf(settings.wirelessMediaCushionMs).coerceAtLeast(0),
+            ) { idx ->
+                settings.wirelessMediaCushionMs = cushionSteps[idx]
+                flashSaved(reconnectNeeded = true)
+            }
+            addDivider(card)
             addSwitchRow(
                 card,
                 title = getString(R.string.enable_audio_sink),
@@ -1365,8 +1405,8 @@ class QonectaSettingsFragment : Fragment() {
             ) == PackageManager.PERMISSION_GRANTED
             addSwitchRow(
                 card,
-                title = "Micrófono del coche (VOICE_COMMUNICATION)",
-                subtitle = "Validado en Leapmotor C10 (16 kHz mono, compatible con «Hey Leapmotor» y manos libres BT). Desactivado por defecto; requiere reconectar AA/CarPlay.",
+                title = getString(R.string.qc_mic_aa_title),
+                subtitle = getString(R.string.qc_mic_aa_desc),
                 checked = settings.experimentalCarMicEnabled && recordPermGranted,
             ) { checked ->
                 if (checked) {
@@ -1382,6 +1422,20 @@ class QonectaSettingsFragment : Fragment() {
                     flashSaved(reconnectNeeded = true)
                     renderActiveTab(preserveScroll = true)
                 }
+            }
+            addDivider(card)
+            // CarPlay: on by default, without it people on a CarPlay call may not hear the driver.
+            addSwitchRow(
+                card,
+                title = getString(R.string.qx_mic_carplay_title),
+                subtitle = getString(R.string.qx_mic_carplay_desc),
+                checked = settings.carPlayCarMicEnabled,
+            ) { checked ->
+                settings.carPlayCarMicEnabled = checked
+                if (checked && !recordPermGranted) {
+                    carPlayMicPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                }
+                flashSaved(reconnectNeeded = true)
             }
             addDivider(card)
             addActionRow(

@@ -889,4 +889,8 @@
     <string name="native_wifi_version_exchange">Modern handshake (version exchange)</string>
     <string name="native_wifi_version_exchange_description">Opens the Bluetooth handshake by telling the phone which protocol version this head unit speaks, the way factory head units do, instead of going straight to the connection details. Off by default. Worth trying if wireless worked before an Android Auto update and has failed since; if it makes no difference, turn it back off.</string>
     <string name="su_needed_keymaps_warning">Warning: Your headunit must be either rooted, or have Shizuku installed. If that\'s the case, you must allow SU rights, once prompted. Steering keys likely are not functional until this is fixed.</string>
+
+    <!-- Core 1.1.18: double press = voice assistant (#180) -->
+    <string name="key_double_press_assistant">Comando vocale – doppio clic</string>
+    <string name="key_double_press_hint">Premi una volta il tasto da usare (per esempio il clic della rotellina). Premendolo due volte di seguito si apre l\'assistente vocale; un clic singolo mantiene la sua funzione, circa 0,5 s dopo.</string>
 </resources>
