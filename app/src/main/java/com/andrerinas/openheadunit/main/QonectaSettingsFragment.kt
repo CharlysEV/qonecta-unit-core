@@ -1247,7 +1247,8 @@ class QonectaSettingsFragment : Fragment() {
     // TAB 3: AUDIO & CONTROLS
     // -------------------------------------------------------------------------
     private fun buildAudioTab(root: LinearLayout) {
-        addSoundFxCard(root)
+        // Off until it is proven in the car (SoundFx.available).
+        if (com.headqlink.unit.sound.SoundFx.available) addSoundFxCard(root)
         addCard(root, getString(R.string.qu_set_sec_audio_aa)) { card ->
             addSwitchRow(
                 card,
