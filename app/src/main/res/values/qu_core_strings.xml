@@ -426,4 +426,21 @@
     <string name="qx_mic_carplay_desc">So people hear you on CarPlay calls. On by default; needs reconnecting CarPlay.</string>
     <string name="qc_mic_aa_title">Car microphone in Android Auto (VOICE_COMMUNICATION)</string>
     <string name="qc_mic_aa_desc">Tested on the Leapmotor C10 (16 kHz mono, works with “Hey Leapmotor” and BT hands-free). Off by default; needs reconnecting Android Auto. CarPlay has its own switch below.</string>
+    <string name="qs_fx_section">🎚️ Sound improvements</string>
+    <string name="qs_fx_enable">Sound improvements</string>
+    <string name="qs_fx_enable_desc">Equalizer, deeper bass, wider stereo and extra volume for the music of Android Auto and CarPlay. Heard at once. Navigation and calls are not changed.</string>
+    <string name="qs_fx_preset">Sound style</string>
+    <string name="qs_fx_preset_desc">Ready-made sounds for the car. «Road» makes up for road noise.</string>
+    <string name="qs_fx_custom">Adjust by hand</string>
+    <string name="qs_fx_custom_desc">5-band equalizer, bass, stereo width and extra volume.</string>
+    <string name="qs_fx_p_road">Road</string>
+    <string name="qs_fx_p_bass">Deep bass</string>
+    <string name="qs_fx_p_voice">Clear voices</string>
+    <string name="qs_fx_p_concert">Concert</string>
+    <string name="qs_fx_p_rock">Rock</string>
+    <string name="qs_fx_p_natural">Natural (unchanged)</string>
+    <string name="qs_fx_p_custom">My sound</string>
+    <string name="qs_fx_bass">Bass boost</string>
+    <string name="qs_fx_wide">Stereo width</string>
+    <string name="qs_fx_loud">Extra volume</string>
 </resources>

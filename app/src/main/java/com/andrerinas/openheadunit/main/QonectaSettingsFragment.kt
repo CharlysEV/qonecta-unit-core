@@ -1247,6 +1247,7 @@ class QonectaSettingsFragment : Fragment() {
     // TAB 3: AUDIO & CONTROLS
     // -------------------------------------------------------------------------
     private fun buildAudioTab(root: LinearLayout) {
+        addSoundFxCard(root)
         addCard(root, getString(R.string.qu_set_sec_audio_aa)) { card ->
             addSwitchRow(
                 card,
@@ -2285,6 +2286,127 @@ class QonectaSettingsFragment : Fragment() {
     // -------------------------------------------------------------------------
     // PURE QONECTA COCKPIT UI PRIMITIVES (ZERO BLUE / ZERO FLAT ANDROID ROWS)
     // -------------------------------------------------------------------------
+    /**
+     * «Mejoras de sonido» (SoundFx): first card of Audio so people find it. Changes are heard at once,
+     * no reconnect. Only music: navigation prompts and calls stay as they are.
+     */
+    private fun addSoundFxCard(root: LinearLayout) {
+        val fx = com.headqlink.unit.sound.SoundFx
+        addCard(root, getString(R.string.qs_fx_section)) { card ->
+            addSwitchRow(
+                card,
+                title = getString(R.string.qs_fx_enable),
+                subtitle = getString(R.string.qs_fx_enable_desc),
+                checked = fx.enabled,
+            ) { checked ->
+                fx.enabled = checked
+                flashSaved()
+                renderActiveTab(preserveScroll = true)
+            }
+            if (!fx.enabled) return@addCard
+            addDivider(card)
+            addActionRow(
+                card,
+                title = getString(R.string.qs_fx_preset),
+                subtitle = getString(R.string.qs_fx_preset_desc),
+                valueText = soundFxPresetName(fx.preset),
+            ) { showSoundFxPresetDialog() }
+            addDivider(card)
+            addActionRow(
+                card,
+                title = getString(R.string.qs_fx_custom),
+                subtitle = getString(R.string.qs_fx_custom_desc),
+                valueText = null,
+            ) { showSoundFxCustomDialog() }
+        }
+    }
+
+    private fun soundFxPresetName(p: com.headqlink.unit.sound.SoundFxTuning.Preset): String = getString(
+        when (p) {
+            com.headqlink.unit.sound.SoundFxTuning.Preset.ROAD -> R.string.qs_fx_p_road
+            com.headqlink.unit.sound.SoundFxTuning.Preset.BASS -> R.string.qs_fx_p_bass
+            com.headqlink.unit.sound.SoundFxTuning.Preset.VOICE -> R.string.qs_fx_p_voice
+            com.headqlink.unit.sound.SoundFxTuning.Preset.CONCERT -> R.string.qs_fx_p_concert
+            com.headqlink.unit.sound.SoundFxTuning.Preset.ROCK -> R.string.qs_fx_p_rock
+            com.headqlink.unit.sound.SoundFxTuning.Preset.NATURAL -> R.string.qs_fx_p_natural
+            com.headqlink.unit.sound.SoundFxTuning.Preset.CUSTOM -> R.string.qs_fx_p_custom
+        },
+    )
+
+    private fun showSoundFxPresetDialog() {
+        val fx = com.headqlink.unit.sound.SoundFx
+        val all = com.headqlink.unit.sound.SoundFxTuning.Preset.values()
+        val names = all.map(::soundFxPresetName).toTypedArray()
+        MaterialAlertDialogBuilder(requireContext(), R.style.DarkAlertDialog)
+            .setTitle(R.string.qs_fx_preset)
+            .setSingleChoiceItems(names, all.indexOf(fx.preset)) { d, which ->
+                fx.preset = all[which]
+                flashSaved()
+                d.dismiss()
+                renderActiveTab(preserveScroll = true)
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    /** Five bands (±12 dB) plus bass, stereo width and extra volume; moves the preset to «Custom». */
+    private fun showSoundFxCustomDialog() {
+        val fx = com.headqlink.unit.sound.SoundFx
+        val T = com.headqlink.unit.sound.SoundFxTuning
+        val ctx = requireContext()
+        val start = fx.currentTune()
+        val curve = start.curveMb.copyOf()
+        var bass = start.bass
+        var wide = start.wide
+        var loud = start.loudMb
+        fun store() {
+            fx.custom = com.headqlink.unit.sound.SoundFxTuning.Tune(curve.copyOf(), bass, wide, loud)
+            if (fx.preset != com.headqlink.unit.sound.SoundFxTuning.Preset.CUSTOM) fx.preset = com.headqlink.unit.sound.SoundFxTuning.Preset.CUSTOM
+        }
+        val dp = resources.displayMetrics.density
+        val box = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding((24 * dp).toInt(), (8 * dp).toInt(), (24 * dp).toInt(), 0)
+        }
+        fun slider(label: String, max: Int, value: Int, show: (Int) -> String, onChange: (Int) -> Unit) {
+            val title = TextView(ctx).apply {
+                setTextColor(0xFFDDE3EA.toInt())
+                textSize = 15f
+                setPadding(0, (10 * dp).toInt(), 0, 0)
+            }
+            fun paint(v: Int) { title.text = "$label · ${show(v)}" }
+            paint(value)
+            val bar = android.widget.SeekBar(ctx).apply {
+                this.max = max
+                progress = value
+                setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(sb: android.widget.SeekBar?, p: Int, fromUser: Boolean) {
+                        paint(p)
+                        if (fromUser) { onChange(p); store() }
+                    }
+                    override fun onStartTrackingTouch(sb: android.widget.SeekBar?) = Unit
+                    override fun onStopTrackingTouch(sb: android.widget.SeekBar?) = Unit
+                })
+            }
+            box.addView(title)
+            box.addView(bar)
+        }
+        fun db(mb: Int) = String.format(java.util.Locale.ROOT, "%+.1f dB", mb / 100f)
+        fun hz(h: Int) = if (h >= 1000) "${h / 1000} kHz" else "$h Hz"
+        val off = -T.BAND_MIN_MB
+        T.CURVE_HZ.forEachIndexed { i, h ->
+            slider(hz(h), T.BAND_MAX_MB - T.BAND_MIN_MB, curve[i] + off, { db(it - off) }) { curve[i] = it - off }
+        }
+        slider(getString(R.string.qs_fx_bass), T.STRENGTH_MAX, bass, { "${it / 10} %" }) { bass = it }
+        slider(getString(R.string.qs_fx_wide), T.STRENGTH_MAX, wide, { "${it / 10} %" }) { wide = it }
+        slider(getString(R.string.qs_fx_loud), T.LOUD_MAX_MB, loud, { db(it) }) { loud = it }
+        MaterialAlertDialogBuilder(ctx, R.style.DarkAlertDialog)
+            .setTitle(R.string.qs_fx_custom)
+            .setView(android.widget.ScrollView(ctx).apply { addView(box) })
+            .setPositiveButton(android.R.string.ok) { _, _ -> renderActiveTab(preserveScroll = true) }
+            .show()
+    }
+
     private fun addCard(parent: LinearLayout, sectionTitle: String, body: (LinearLayout) -> Unit) {
         val card = LinearLayout(requireContext()).apply {
             orientation = LinearLayout.VERTICAL

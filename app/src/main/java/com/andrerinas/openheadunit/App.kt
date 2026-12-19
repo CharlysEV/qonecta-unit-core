@@ -44,6 +44,7 @@ class App : Application() {
         super.onCreate()
         instance = this
         com.andrerinas.openheadunit.utils.CrashRecorder.install(this)
+        com.headqlink.unit.sound.SoundFx.init(this)
 
         AppCompatDelegate.setCompatVectorFromResourcesEnabled(true)
 

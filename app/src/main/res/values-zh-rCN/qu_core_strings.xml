@@ -426,4 +426,21 @@
     <string name="qx_mic_carplay_desc">让对方在 CarPlay 通话中听到你的声音。默认开启；需要重新连接 CarPlay。</string>
     <string name="qc_mic_aa_title">Android Auto 使用车载麦克风 (VOICE_COMMUNICATION)</string>
     <string name="qc_mic_aa_desc">已在零跑 C10 上验证（16 kHz 单声道，兼容“Hey Leapmotor”和蓝牙免提）。默认关闭；需重新连接 Android Auto。CarPlay 在下方有单独的开关。</string>
+    <string name="qs_fx_section">🎚️ 音效增强</string>
+    <string name="qs_fx_enable">音效增强</string>
+    <string name="qs_fx_enable_desc">为 Android Auto 和 CarPlay 的音乐提供均衡器、更深沉的低音、更宽广的立体声和额外音量。立即生效。导航和通话不受影响。</string>
+    <string name="qs_fx_preset">音效风格</string>
+    <string name="qs_fx_preset_desc">为车内准备的音效。「公路」可弥补路噪。</string>
+    <string name="qs_fx_custom">手动调节</string>
+    <string name="qs_fx_custom_desc">5 段均衡器、低音、立体声宽度和额外音量。</string>
+    <string name="qs_fx_p_road">公路</string>
+    <string name="qs_fx_p_bass">深沉低音</string>
+    <string name="qs_fx_p_voice">清晰人声</string>
+    <string name="qs_fx_p_concert">音乐会</string>
+    <string name="qs_fx_p_rock">摇滚</string>
+    <string name="qs_fx_p_natural">自然（不变）</string>
+    <string name="qs_fx_p_custom">我的音效</string>
+    <string name="qs_fx_bass">低音增强</string>
+    <string name="qs_fx_wide">立体声宽度</string>
+    <string name="qs_fx_loud">额外音量</string>
 </resources>

@@ -424,4 +424,21 @@
     <string name="qx_mic_carplay_desc">Per farti sentire nelle chiamate CarPlay. Attivo di serie; richiede di ricollegare CarPlay.</string>
     <string name="qc_mic_aa_title">Microfono dell\'auto in Android Auto (VOICE_COMMUNICATION)</string>
     <string name="qc_mic_aa_desc">Verificato su Leapmotor C10 (16 kHz mono, compatibile con «Hey Leapmotor» e vivavoce BT). Disattivato di default; richiede di ricollegare Android Auto. CarPlay ha il suo interruttore qui sotto.</string>
+    <string name="qs_fx_section">🎚️ Miglioramenti audio</string>
+    <string name="qs_fx_enable">Miglioramenti audio</string>
+    <string name="qs_fx_enable_desc">Equalizzatore, bassi più profondi, stereo più ampio e volume extra per la musica di Android Auto e CarPlay. Si sente subito. Navigatore e chiamate non cambiano.</string>
+    <string name="qs_fx_preset">Stile del suono</string>
+    <string name="qs_fx_preset_desc">Suoni pronti per l\'auto. «Strada» compensa il rumore di rotolamento.</string>
+    <string name="qs_fx_custom">Regola a mano</string>
+    <string name="qs_fx_custom_desc">Equalizzatore a 5 bande, bassi, ampiezza stereo e volume extra.</string>
+    <string name="qs_fx_p_road">Strada</string>
+    <string name="qs_fx_p_bass">Bassi profondi</string>
+    <string name="qs_fx_p_voice">Voci chiare</string>
+    <string name="qs_fx_p_concert">Concerto</string>
+    <string name="qs_fx_p_rock">Rock</string>
+    <string name="qs_fx_p_natural">Naturale (invariato)</string>
+    <string name="qs_fx_p_custom">Il mio suono</string>
+    <string name="qs_fx_bass">Rinforzo bassi</string>
+    <string name="qs_fx_wide">Ampiezza stereo</string>
+    <string name="qs_fx_loud">Volume extra</string>
 </resources>

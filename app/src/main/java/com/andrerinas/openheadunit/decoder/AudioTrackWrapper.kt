@@ -106,6 +106,7 @@ class AudioTrackWrapper(
         if (isAac) Executors.newSingleThreadExecutor() else null
     private val writeSemaphore = java.util.concurrent.Semaphore(3)
     private var equalizer: Equalizer? = null
+    @Volatile private var soundFxSession = 0
 
     // Limit queue capacity to provide backpressure to the network thread if audio playback is slow
     private val dataQueue = if (audioQueueCapacity > 0)
@@ -222,6 +223,10 @@ class AudioTrackWrapper(
             setVolume(gain)
             audioTrack?.let { track ->
                 attachHwDspEqualizerQuietly(track.audioSessionId)
+                if (channelId == Channel.ID_AUD) {
+                    soundFxSession = track.audioSessionId
+                    com.headqlink.unit.sound.SoundFx.attach(track.audioSessionId, "AA media")
+                }
                 if (preRollTargetBytes <= 0) {
                     track.play()
                     trackStarted = true
@@ -612,6 +617,8 @@ class AudioTrackWrapper(
 
     private fun attachHwDspEqualizerQuietly(sessionId: Int) {
         if (!attachHwDspEqualizer) return
+        // «Mejoras de sonido» already puts a real equalizer on the music session.
+        if (channelId == Channel.ID_AUD && com.headqlink.unit.sound.SoundFx.ownsEqualizer()) return
         if (sessionId != AudioManager.AUDIO_SESSION_ID_GENERATE && sessionId > 0) {
             try {
                 equalizer?.release()
@@ -695,6 +702,10 @@ class AudioTrackWrapper(
         // 3. Release optional HW DSP equalizer before tearing down AudioTrack
         runCatching { equalizer?.release() }
         equalizer = null
+        if (soundFxSession > 0) {
+            runCatching { com.headqlink.unit.sound.SoundFx.release(soundFxSession) }
+            soundFxSession = 0
+        }
 
         // 4. Stop and flush the AudioTrack cleanly without a multi-second drain stall
         val track = audioTrack

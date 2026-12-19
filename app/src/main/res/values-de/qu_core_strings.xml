@@ -424,4 +424,21 @@
     <string name="qx_mic_carplay_desc">Damit man dich bei CarPlay-Anrufen hört. Standardmäßig an; CarPlay danach neu verbinden.</string>
     <string name="qc_mic_aa_title">Automikrofon in Android Auto (VOICE_COMMUNICATION)</string>
     <string name="qc_mic_aa_desc">Getestet im Leapmotor C10 (16 kHz mono, funktioniert mit „Hey Leapmotor“ und BT-Freisprechen). Standardmäßig aus; Android Auto muss neu verbunden werden. CarPlay hat darunter einen eigenen Schalter.</string>
+    <string name="qs_fx_section">🎚️ Klangverbesserungen</string>
+    <string name="qs_fx_enable">Klangverbesserungen</string>
+    <string name="qs_fx_enable_desc">Equalizer, kräftigerer Bass, breiteres Stereo und mehr Lautstärke für die Musik von Android Auto und CarPlay. Sofort hörbar. Navigation und Anrufe bleiben unverändert.</string>
+    <string name="qs_fx_preset">Klangstil</string>
+    <string name="qs_fx_preset_desc">Fertige Klänge fürs Auto. «Landstraße» gleicht Fahrgeräusche aus.</string>
+    <string name="qs_fx_custom">Von Hand einstellen</string>
+    <string name="qs_fx_custom_desc">5-Band-Equalizer, Bass, Stereobreite und Extra-Lautstärke.</string>
+    <string name="qs_fx_p_road">Landstraße</string>
+    <string name="qs_fx_p_bass">Tiefer Bass</string>
+    <string name="qs_fx_p_voice">Klare Stimmen</string>
+    <string name="qs_fx_p_concert">Konzert</string>
+    <string name="qs_fx_p_rock">Rock</string>
+    <string name="qs_fx_p_natural">Natürlich (unverändert)</string>
+    <string name="qs_fx_p_custom">Mein Klang</string>
+    <string name="qs_fx_bass">Bassverstärkung</string>
+    <string name="qs_fx_wide">Stereobreite</string>
+    <string name="qs_fx_loud">Extra-Lautstärke</string>
 </resources>

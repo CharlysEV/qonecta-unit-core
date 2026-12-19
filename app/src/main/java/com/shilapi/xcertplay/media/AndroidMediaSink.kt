@@ -144,7 +144,7 @@ class AndroidMediaSink(
             },
         )
         audioFocusController.onStreamStarted(type, selection.channel)
-        audioRenderer(type, format).start()
+        audioRenderer(type, format, music = selection.channel == AudioChannel.MEDIA).start()
     }
 
     override fun onAudioRtp(type: Int, format: AudioFormat, rtp: ByteArray, sample: Int) {
@@ -207,11 +207,11 @@ class AndroidMediaSink(
         }
 
     @Synchronized
-    private fun audioRenderer(type: Int, format: AudioFormat): AudioRenderer {
+    private fun audioRenderer(type: Int, format: AudioFormat, music: Boolean = audioRenderers[type]?.music ?: false): AudioRenderer {
         val existing = audioRenderers[type]
         if (existing?.format == format) return existing
         existing?.close()
-        return AudioRenderer(format, advancedAudioChannelMapping, mediaBufferMillis, onAudioDiagnostic).also { audioRenderers[type] = it }
+        return AudioRenderer(format, advancedAudioChannelMapping, mediaBufferMillis, onAudioDiagnostic, music).also { audioRenderers[type] = it }
     }
 
     private companion object {
@@ -625,6 +625,8 @@ private class AudioRenderer(
     private val advancedAudioChannelMapping: Boolean,
     private val mediaBufferMillis: Int,
     private val report: (String) -> Unit,
+    /** Music (not Siri, navigation or calls): gets «Mejoras de sonido». */
+    val music: Boolean = false,
 ) : Closeable {
     private data class AudioPacket(val rtp: ByteArray, val sample: Int)
 
@@ -819,6 +821,7 @@ private class AudioRenderer(
             return
         }
         track = built
+        if (music) runCatching { com.headqlink.unit.sound.SoundFx.attach(built.audioSessionId, "CarPlay media") }
         val capacityBytes = built.bufferSizeInFrames * frameBytes
         startThresholdBytes = MediaAudioBuffer.startBytesFor(plan.startBytes, capacityBytes, PREBUFFER_WRITE_CHUNK_BYTES)
         report("Audio: ready audioType=${format.audioType} codec=${format.codec} " +
@@ -1180,6 +1183,7 @@ private class AudioRenderer(
             } catch (_: Exception) {
                 // Best effort.
             }
+            if (music) runCatching { com.headqlink.unit.sound.SoundFx.release(track.audioSessionId) }
             try {
                 track.release()
             } catch (_: Exception) {
