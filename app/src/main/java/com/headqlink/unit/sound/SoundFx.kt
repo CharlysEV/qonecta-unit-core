@@ -52,8 +52,14 @@ object SoundFx {
 
     // ---- settings --------------------------------------------------------------------------
 
+    /**
+     * Off in CORE for now (19/12): turning it on lowered the volume from 200 % to 100 % in the car. It comes back once
+     * it is proven in Unit+'s lab. Off here also means off for anyone who had turned it on.
+     */
+    val available: Boolean get() = false
+
     var enabled: Boolean
-        get() = prefs?.getBoolean(KEY_ENABLED, false) ?: false
+        get() = available && (prefs?.getBoolean(KEY_ENABLED, false) ?: false)
         set(value) { prefs?.edit()?.putBoolean(KEY_ENABLED, value)?.apply(); apply() }
 
     var preset: SoundFxTuning.Preset
