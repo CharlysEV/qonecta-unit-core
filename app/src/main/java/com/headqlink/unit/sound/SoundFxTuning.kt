@@ -84,4 +84,27 @@ object SoundFxTuning {
             level.roundToInt().coerceIn(minMb, maxMb)
         }
     }
+
+    /** Most the volume makeup may add on top of the style's own extra volume (12 dB). */
+    const val MAKEUP_MAX_MB = 1200
+
+    /**
+     * Android's stock effects (the LVM bundle) turn the whole sound down by as much as the equalizer boosts any
+     * band, so it does not clip: a curve with +4.5 dB of bass ended up quieter than with no effects at all, and a
+     * driver with the music at 200 % heard it fall back (19/12). So the curve is moved down until its loudest band
+     * is at 0 dB (only cuts, which never trigger that) and the same amount comes back through the volume makeup
+     * ([LoudnessEnhancer][android.media.audiofx.LoudnessEnhancer], which has its own limiter and is not part of the
+     * bundle). Returns the shifted levels and the dB (in mB) moved.
+     */
+    fun asCuts(levels: IntArray): Pair<IntArray, Int> {
+        val top = (levels.maxOrNull() ?: 0).coerceAtLeast(0)
+        return IntArray(levels.size) { levels[it] - top } to top
+    }
+
+    /**
+     * Extra volume for a style: its own [Tune.loudMb], what [asCuts] took off the equalizer and a little for the
+     * bass boost, which the same bundle also pays for by turning the sound down.
+     */
+    fun makeupMb(tune: Tune, eqShiftMb: Int): Int =
+        (tune.loudMb + eqShiftMb.coerceAtLeast(0) + tune.bass * 3 / 5).coerceIn(0, LOUD_MAX_MB + MAKEUP_MAX_MB)
 }

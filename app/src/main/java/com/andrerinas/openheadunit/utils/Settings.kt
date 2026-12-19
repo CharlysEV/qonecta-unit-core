@@ -816,7 +816,9 @@ class Settings(private val context: Context) {
         set(value) { prefs.edit().putBoolean("music-via-bluetooth", value).apply() }
 
     val effectivePlaybackFocusMode: PlaybackFocusPolicy.Mode
-        get() = if (musicViaBluetooth) PlaybackFocusPolicy.Mode.NEVER else playbackFocusMode
+        get() = if (musicViaBluetooth &&
+            com.andrerinas.openheadunit.aap.protocol.messages.ServiceDiscoveryResponse.musicOnCarBluetooth != false
+        ) PlaybackFocusPolicy.Mode.NEVER else playbackFocusMode
 
     @Suppress("DEPRECATION")
     val displayRefreshRate: Float

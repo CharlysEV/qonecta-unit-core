@@ -20,6 +20,39 @@ class ServiceDiscoveryResponse(private val context: Context)
     : AapMessage(Channel.ID_CTR, Control.ControlMsgType.MESSAGE_SERVICE_DISCOVERY_RESPONSE_VALUE, makeProto(context)) {
 
     companion object {
+        /**
+         * Whether this session left the music to the car's own Bluetooth ([Settings.musicViaBluetooth] and the
+         * link was there); null until the first session announces its services. Read by
+         * [Settings.effectivePlaybackFocusMode]: when the music falls back to Android Auto, Unit+ handles its focus as usual.
+         */
+        @Volatile
+        var musicOnCarBluetooth: Boolean? = null
+            private set
+
+        /**
+         * «Music over the car's Bluetooth» leaves the media channel out, so Android Auto plays music over the
+         * phone's Bluetooth instead. That only works if the car has the phone's media audio (A2DP) connected:
+         * a Leapmotor C10 turns it down while Android Auto runs (the phone's «Media audio» switch flips back
+         * off), and the music ended up on the phone's own speaker. With no link, the music stays on Android Auto.
+         * BYD's DiLink handles A2DP outside Android's profile reporting (a «not connected» there means nothing),
+         * and a car that will not say (null) is taken at its word, as before.
+         */
+        private fun musicLeftToBluetooth(context: Context, settings: com.andrerinas.openheadunit.utils.Settings): Boolean {
+            if (!settings.musicViaBluetooth) {
+                musicOnCarBluetooth = false
+                return false
+            }
+            val link = if (android.os.Build.MODEL == "DiLink5.1") null
+                else com.andrerinas.openheadunit.utils.BluetoothHelper.a2dpMediaLinkState(context)
+            val viaBluetooth = link != false
+            AppLog.i(
+                "[QU-Audio] music over the car's Bluetooth is on; car A2DP link=$link -> " +
+                    if (viaBluetooth) "music left to Bluetooth" else "no link: music stays on Android Auto",
+            )
+            musicOnCarBluetooth = viaBluetooth
+            return viaBluetooth
+        }
+
         private fun makeProto(context: Context): Message {
             val settings = App.provide(context).settings
             // Initialize HeadUnitScreenConfig with actual physical screen dimensions
@@ -175,7 +208,7 @@ class ServiceDiscoveryResponse(private val context: Context)
                     services.add(audio1)
                 }
 
-                if (!AapService.selfMode && !settings.musicViaBluetooth) {
+                if (!AapService.selfMode && !musicLeftToBluetooth(context, settings)) {
                     val audio0 = Control.Service.newBuilder().also { service ->
                         service.id = Channel.ID_AUD
                         service.mediaSinkService = Control.Service.MediaSinkService.newBuilder().also {

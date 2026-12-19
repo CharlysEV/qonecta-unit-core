@@ -34,7 +34,9 @@ internal class AapAudio(
     private val audioQueueCapacity = settings.audioQueueCapacity
     private val enableAudioSink = settings.enableAudioSink
     private val attachHwDspEqualizer = settings.attachHwDspEqualizer
-    private val playbackFocusMode = settings.effectivePlaybackFocusMode
+    // Read each time: it depends on whether this session left the music to the car's Bluetooth, known only
+    // once the services have been announced (ServiceDiscoveryResponse), after this object is built.
+    private val playbackFocusMode get() = settings.effectivePlaybackFocusMode
 
     // Single unified AudioFocusRequest slot guarded by a monotonic generation token.
     // All static, protocol, and dynamic playback focus transitions share this slot so two

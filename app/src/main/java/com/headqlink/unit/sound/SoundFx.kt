@@ -114,16 +114,21 @@ object SoundFx {
         }
         val tune = currentTune()
         val notes = ArrayList<String>(4)
-        // Equalizer: fit the curve to the head unit's own bands.
+        // What the equalizer gave up to stay at or below 0 dB (SoundFxTuning.asCuts), returned as extra volume.
+        var eqShift = 0
+        // Equalizer: fit the curve to the head unit's own bands, as cuts only.
         runCatching {
             val eq = chain.eq ?: Equalizer(PRIORITY, chain.session).also { chain.eq = it }
             val bands = eq.numberOfBands.toInt()
             val range = eq.bandLevelRange
             val centers = IntArray(bands) { eq.getCenterFreq(it.toShort()) }
-            val levels = SoundFxTuning.levelsFor(tune.curveMb, centers, range[0].toInt(), range[1].toInt())
-            levels.forEachIndexed { b, mb -> eq.setBandLevel(b.toShort(), mb.toShort()) }
+            val (levels, shift) = SoundFxTuning.asCuts(
+                SoundFxTuning.levelsFor(tune.curveMb, centers, range[0].toInt(), range[1].toInt()),
+            )
+            levels.forEachIndexed { b, mb -> eq.setBandLevel(b.toShort(), mb.coerceAtLeast(range[0].toInt()).toShort()) }
             eq.enabled = true
-            notes += "eq=$bands bands"
+            eqShift = shift
+            notes += "eq=$bands bands (-${shift}mB)"
         }.onFailure { notes += "eq=no (${it.javaClass.simpleName})"; runCatching { chain.eq?.release() }; chain.eq = null }
         runCatching {
             if (tune.bass > 0) {
@@ -146,11 +151,12 @@ object SoundFx {
             }
         }.onFailure { notes += "wide=no (${it.javaClass.simpleName})"; runCatching { chain.wide?.release() }; chain.wide = null }
         runCatching {
-            if (tune.loudMb > 0) {
+            val makeup = SoundFxTuning.makeupMb(tune, eqShift)
+            if (makeup > 0) {
                 val l = chain.loud ?: LoudnessEnhancer(chain.session).also { chain.loud = it }
-                l.setTargetGain(tune.loudMb)
+                l.setTargetGain(makeup)
                 l.enabled = true
-                notes += "loud=${tune.loudMb}mB"
+                notes += "loud=${makeup}mB"
             } else {
                 runCatching { chain.loud?.release() }; chain.loud = null
             }

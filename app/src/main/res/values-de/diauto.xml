@@ -34,5 +34,5 @@
     <string name="da_saved_hint">Änderungen an den Videoeinstellungen gelten ab der nächsten Verbindung.</string>
     <string name="da_settings_subtitle">Anzeige, Audio und Verbindung anpassen.</string>
     <string name="da_bluetooth_music">Musik über Fahrzeug-Bluetooth</string>
-    <string name="da_bluetooth_music_hint">Musik weiterhin über das Fahrzeug-Bluetooth abspielen; Navigation und Assistent bleiben aktiv. Nach Änderung neu verbinden.</string>
+    <string name="da_bluetooth_music_hint">Musik weiterhin über das Fahrzeug-Bluetooth abspielen; Navigation und Assistent bleiben aktiv. Nach Änderung neu verbinden. Nimmt das Auto das Medien-Audio des Handys per Bluetooth nicht an, bleibt die Musik bei Android Auto, damit sie nie aus dem Handylautsprecher kommt.</string>
 </resources>

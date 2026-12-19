@@ -34,5 +34,5 @@
     <string name="da_saved_hint">Le modifiche video si applicano alla prossima connessione.</string>
     <string name="da_settings_subtitle">Regola schermo, audio e connessione.</string>
     <string name="da_bluetooth_music">Musica via Bluetooth dell’auto</string>
-    <string name="da_bluetooth_music_hint">Mantieni la musica sul lettore Bluetooth dell’auto; navigazione e assistente restano attivi. Riconnetti Android Auto dopo la modifica.</string>
+    <string name="da_bluetooth_music_hint">Mantieni la musica sul lettore Bluetooth dell’auto; navigazione e assistente restano attivi. Riconnetti Android Auto dopo la modifica. Se l’auto non accetta l’audio multimediale del telefono via Bluetooth, la musica resta su Android Auto e non finisce mai sull’altoparlante del telefono.</string>
 </resources>

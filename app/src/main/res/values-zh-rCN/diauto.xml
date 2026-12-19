@@ -34,5 +34,5 @@
     <string name="da_saved_hint">视频设置更改将在下次连接时生效。</string>
     <string name="da_settings_subtitle">调整显示、声音和连接。</string>
     <string name="da_bluetooth_music">通过车辆蓝牙播放音乐</string>
-    <string name="da_bluetooth_music_hint">让音乐通过车辆蓝牙播放器播放。Qonecta Unit 不改变其音频焦点；导航和助手音频仍可使用。更改此选项后请重新连接 Android Auto。</string>
+    <string name="da_bluetooth_music_hint">让音乐通过车辆蓝牙播放器播放。Qonecta Unit 不改变其音频焦点；导航和助手音频仍可使用。更改此选项后请重新连接 Android Auto。如果车辆不接受手机的蓝牙媒体音频，音乐会继续通过 Android Auto 播放，不会从手机扬声器发声。</string>
 </resources>

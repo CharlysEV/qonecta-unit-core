@@ -51,4 +51,26 @@ class SoundFxTuningTest {
         assertEquals(SoundFxTuning.Preset.ROAD, SoundFxTuning.Preset.of("nope"))
         assertEquals(SoundFxTuning.Preset.ROAD, SoundFxTuning.Preset.of(null))
     }
+
+    @Test
+    fun theEqualizerOnlyCutsSoAndroidDoesNotTurnTheSoundDown() {
+        val centers = intArrayOf(60_000, 230_000, 910_000, 3_600_000, 14_000_000)
+        for (p in SoundFxTuning.Preset.values()) {
+            val tune = SoundFxTuning.tuneFor(p, SoundFxTuning.Tune(intArrayOf(0, 0, 0, 0, 0), bass = 0, wide = 0, loudMb = 0))
+            val raw = SoundFxTuning.levelsFor(tune.curveMb, centers, -1500, 1500)
+            val (cuts, shift) = SoundFxTuning.asCuts(raw)
+            assertTrue("$p: no band above 0 dB", cuts.all { it <= 0 })
+            assertEquals("$p: the shape is kept", raw.map { it - shift }, cuts.toList())
+            // What the equalizer gave up comes back as extra volume, never less than the style's own.
+            assertTrue("$p: makeup", SoundFxTuning.makeupMb(tune, shift) >= tune.loudMb + shift)
+        }
+    }
+
+    @Test
+    fun aFlatOrAllCutCurveIsLeftAlone() {
+        val (flat, s0) = SoundFxTuning.asCuts(intArrayOf(0, 0, 0))
+        assertEquals(0, s0); assertEquals(listOf(0, 0, 0), flat.toList())
+        val (cut, s1) = SoundFxTuning.asCuts(intArrayOf(-300, -100, -200))
+        assertEquals(0, s1); assertEquals(listOf(-300, -100, -200), cut.toList())
+    }
 }

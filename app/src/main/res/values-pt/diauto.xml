@@ -34,5 +34,5 @@
     <string name="da_saved_hint">As alterações de vídeo aplicam-se na próxima ligação.</string>
     <string name="da_settings_subtitle">Ajusta o ecrã, som e ligação.</string>
     <string name="da_bluetooth_music">Música por Bluetooth do carro</string>
-    <string name="da_bluetooth_music_hint">Mantém a música no leitor Bluetooth do carro; a navegação e o assistente continuam ativos. Volta a ligar o Android Auto após alterar.</string>
+    <string name="da_bluetooth_music_hint">Mantém a música no leitor Bluetooth do carro; a navegação e o assistente continuam ativos. Volta a ligar o Android Auto após alterar. Se o carro não aceitar o áudio multimédia do telemóvel por Bluetooth, a música continua pelo Android Auto para nunca acabar no altifalante do telemóvel.</string>
 </resources>
